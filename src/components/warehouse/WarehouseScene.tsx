@@ -1,60 +1,100 @@
 import { Canvas } from '@react-three/fiber';
-import { OrbitControls, Grid, Environment } from '@react-three/drei';
+import * as THREE from 'three';
+import { Grid } from '@react-three/drei';
 import { WarehouseFloor } from './WarehouseFloor';
+import { FloorZones } from './FloorZones';
 import { ShelfMesh } from './ShelfMesh';
+import { NavigationRoute } from './NavigationRoute';
+import { VirtualWorkers } from './VirtualWorkers';
+import { WarehouseCameraRig } from './WarehouseCameraRig';
 import { useWarehouseStore } from '@/store/warehouseStore';
 import { Suspense } from 'react';
+import { EW_SCENE } from '@/lib/editorialWarehouse';
 
 export const WarehouseScene = () => {
   const shelves = useWarehouseStore((s) => s.shelves);
+  const pallets = useWarehouseStore((s) => s.pallets);
   const items = useWarehouseStore((s) => s.items);
 
   return (
     <Canvas
-      shadows
-      camera={{ position: [12, 10, 12], fov: 50 }}
-      style={{ background: '#0f1219' }}
+      /* "percentage" в R3F = PCF (жёсткие полосы); soft = PCFSoft — мягче и меньше артефактов */
+      shadows="soft"
+      camera={{ position: [0, 22, 19], fov: 50, near: 0.5, far: 120 }}
+      style={{ background: EW_SCENE.canvasBg }}
+      gl={{
+        toneMapping: THREE.ACESFilmicToneMapping,
+        toneMappingExposure: 1.05,
+      }}
     >
       <Suspense fallback={null}>
-        <ambientLight intensity={0.3} />
+        <color attach="background" args={[EW_SCENE.canvasBg]} />
+
+        <ambientLight intensity={0.48} color={EW_SCENE.lightKey} />
+        <hemisphereLight
+          color={EW_SCENE.hemisphereSky}
+          groundColor={EW_SCENE.hemisphereGround}
+          intensity={0.72}
+        />
         <directionalLight
-          position={[10, 15, 10]}
-          intensity={1.2}
+          position={[15, 22, 12]}
+          intensity={1.55}
+          color={EW_SCENE.lightKey}
           castShadow
           shadow-mapSize-width={2048}
           shadow-mapSize-height={2048}
+          shadow-bias={-0.00015}
+          shadow-normalBias={0.06}
+          shadow-camera-left={-32}
+          shadow-camera-right={32}
+          shadow-camera-top={32}
+          shadow-camera-bottom={-32}
+          shadow-camera-near={0.5}
+          shadow-camera-far={64}
         />
-        <pointLight position={[-5, 8, -5]} intensity={0.5} color="#3b82f6" />
+        <directionalLight
+          position={[-14, 16, -10]}
+          intensity={0.42}
+          color={EW_SCENE.lightFill}
+        />
+        <pointLight
+          position={[-8, 12, -8]}
+          intensity={0.22}
+          color={EW_SCENE.lightRim}
+          distance={48}
+          decay={2}
+        />
 
         <WarehouseFloor />
 
+        <FloorZones />
+
+        <NavigationRoute />
+
         <Grid
-          args={[30, 30]}
+          args={[40, 40]}
           position={[0, 0.01, 0]}
           cellSize={1}
-          cellColor="#1e3a5f"
+          cellColor={EW_SCENE.gridCell}
           sectionSize={5}
-          sectionColor="#2563eb"
-          fadeDistance={25}
-          fadeStrength={1}
+          sectionColor={EW_SCENE.gridSection}
+          fadeDistance={95}
+          fadeStrength={0.35}
           infiniteGrid={false}
         />
 
-        {shelves.map((shelf) => (
-          <ShelfMesh
-            key={shelf.id}
-            shelf={shelf}
-            items={items.filter((i) => i.shelfId === shelf.id)}
-          />
-        ))}
+        {shelves.map((shelf) => {
+          const shelfPallets = pallets.filter((p) => p.shelfId === shelf.id);
+          const palletIds = new Set(shelfPallets.map((p) => p.id));
+          const shelfItems = items.filter((i) => palletIds.has(i.palletId));
+          return (
+            <ShelfMesh key={shelf.id} shelf={shelf} pallets={shelfPallets} items={shelfItems} />
+          );
+        })}
 
-        <OrbitControls
-          makeDefault
-          maxPolarAngle={Math.PI / 2.1}
-          minDistance={5}
-          maxDistance={30}
-        />
-        <Environment preset="warehouse" />
+        <VirtualWorkers />
+
+        <WarehouseCameraRig />
       </Suspense>
     </Canvas>
   );

@@ -12,6 +12,13 @@ dist
 dist-ssr
 *.local
 
+# Секреты и локальные данные
+.env
+.env.*
+!.env.example
+server/.env
+data/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

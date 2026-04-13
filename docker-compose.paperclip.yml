@@ -1,0 +1,62 @@
+# Paperclip (настоящие агенты) + PostgreSQL.
+#
+# Smartspace server/.env:
+#   PAPERCLIP_API_URL=http://127.0.0.1:3100
+#   PAPERCLIP_UI_URL=http://<IP_СЕРВЕРА>:3100
+#   PAPERCLIP_API_TOKEN=<токен из UI Paperclip — для Node-сервера «Умный склад»>
+#
+# Важно: PAPERCLIP_API_KEY — это НЕ то, что кладёте в .env вручную.
+# Его подписывает сервер Paperclip и подставляет в процесс агента при heartbeat.
+# Без PAPERCLIP_AGENT_JWT_SECRET сервер Paperclip не может выпустить этот JWT (см. server/src/agent-auth-jwt.ts).
+
+services:
+  paperclip-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    ports:
+      - '5432:5432'
+    environment:
+      POSTGRES_USER: paperclip
+      POSTGRES_PASSWORD: paperclip
+      POSTGRES_DB: paperclip
+    volumes:
+      - paperclip_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U paperclip -d paperclip']
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  paperclip:
+    build:
+      context: https://github.com/paperclipai/paperclip.git#master
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - '3100:3100'
+    depends_on:
+      paperclip-db:
+        condition: service_healthy
+    environment:
+      HOST: '0.0.0.0'
+      PORT: '3100'
+      SERVE_UI: 'true'
+      DATABASE_URL: postgres://paperclip:paperclip@paperclip-db:5432/paperclip
+      PAPERCLIP_HOME: /paperclip
+      # authenticated + PAPERCLIP_API_TOKEN (или Cookie) в Smartspace server/.env. local_trusted с HOST=0.0.0.0 в новых сборках Paperclip не стартует.
+      PAPERCLIP_DEPLOYMENT_MODE: ${PAPERCLIP_DEPLOYMENT_MODE:-authenticated}
+      PAPERCLIP_DEPLOYMENT_EXPOSURE: private
+      PAPERCLIP_PUBLIC_URL: ${PAPERCLIP_PUBLIC_URL:-http://localhost:3100}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-change-me-to-a-long-random-string-min-32-chars}
+      # Обязательно для выдачи PAPERCLIP_API_KEY агентам (opencode_local и др.); без секрета JWT агента не создаётся.
+      PAPERCLIP_AGENT_JWT_SECRET: ${PAPERCLIP_AGENT_JWT_SECRET:-${BETTER_AUTH_SECRET:-change-me-to-a-long-random-string-min-32-chars}}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.minimax.io/v1}
+      OPENAI_API_KEY: ${MINIMAX_API_KEY:-${OPENAI_API_KEY:-}}
+      # Адаптер opencode_local для litellm/* моделей ожидает тот же ключ, что и OpenAI-совместимый провайдер.
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-${MINIMAX_API_KEY:-${OPENAI_API_KEY:-}}}
+    volumes:
+      - paperclip_appdata:/paperclip
+
+volumes:
+  paperclip_pgdata:
+  paperclip_appdata:
