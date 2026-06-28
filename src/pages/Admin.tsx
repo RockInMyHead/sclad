@@ -192,6 +192,7 @@ const Admin = () => {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const [users, setUsers] = useState<AdminUserRow[] | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -234,52 +235,67 @@ const Admin = () => {
   const loadData = useCallback(async () => {
     if (!token) return;
     setError(null);
+    setLoadingData(true);
     try {
-      const [usersRes, compRes, warehousesRes, activityRes, errorsRes, statusRes, backupsRes, botsRes] = await Promise.all([
-        fetch('/api/admin/users', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/companies', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/admin/warehouses', { headers: { Authorization: `Bearer ${token}` } }),
+      const fetchJson = async <T,>(path: string): Promise<{ ok: boolean; status: number; data: T }> => {
+        const res = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+        const data = (await res.json().catch(() => ({}))) as T;
+        return { ok: res.ok, status: res.status, data };
+      };
+
+      const [usersResult, compResult, warehousesResult] = await Promise.all([
+        fetchJson<{ users?: AdminUserRow[]; error?: string }>('/api/admin/users'),
+        fetchJson<CompaniesResponse>('/api/companies'),
+        fetchJson<{ warehouses?: WarehouseAdminRow[]; error?: string }>('/api/admin/warehouses'),
+      ]);
+
+      if (!usersResult.ok) throw new Error(usersResult.data.error || 'Не удалось загрузить пользователей');
+      if (!compResult.ok) throw new Error(compResult.data.error || 'Не удалось загрузить компании');
+      if (!warehousesResult.ok) throw new Error(warehousesResult.data.error || 'Не удалось загрузить склады');
+
+      setUsers(usersResult.data.users ?? []);
+      setCompanies((compResult.data.companies ?? []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        profile: c.profile ?? '',
+        description: c.description ?? '',
+        manager: c.manager ?? '',
+        features: { ...DEFAULT_COMPANY_FEATURES, ...(c.features ?? {}) },
+        oneC: c.oneC,
+      })));
+      setWarehouses(warehousesResult.data.warehouses ?? []);
+
+      const [activityRes, errorsRes, statusRes, backupsRes, botsRes] = await Promise.allSettled([
         fetch('/api/admin/activity', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/admin/errors', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/admin/server-status', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/admin/backups', { headers: { Authorization: `Bearer ${token}` } }),
         fetch('/api/admin/openclaw/telegram-bots', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
-      const usersData = (await usersRes.json().catch(() => ({}))) as { users?: AdminUserRow[]; error?: string };
-      if (!usersRes.ok) throw new Error(usersData.error || 'Не удалось загрузить список');
-      setUsers(usersData.users ?? []);
 
-      const compData = (await compRes.json().catch(() => ({}))) as CompaniesResponse;
-      if (compRes.ok && Array.isArray(compData.companies)) {
-        setCompanies(compData.companies.map((c) => ({
-          id: c.id,
-          name: c.name,
-          profile: c.profile ?? '',
-          description: c.description ?? '',
-          manager: c.manager ?? '',
-          features: { ...DEFAULT_COMPANY_FEATURES, ...(c.features ?? {}) },
-          oneC: c.oneC,
-        })));
-      }
-      const warehousesData = (await warehousesRes.json().catch(() => ({}))) as { warehouses?: WarehouseAdminRow[] };
-      if (warehousesRes.ok) setWarehouses(warehousesData.warehouses ?? []);
+      const readSettledJson = async <T,>(result: PromiseSettledResult<Response>): Promise<{ ok: boolean; data: T | null }> => {
+        if (result.status !== 'fulfilled' || !result.value.ok) return { ok: false, data: null };
+        return { ok: true, data: (await result.value.json().catch(() => null)) as T | null };
+      };
 
-      const activityData = (await activityRes.json().catch(() => ({}))) as { actions?: AdminActionRow[] };
-      if (activityRes.ok) setActions(activityData.actions ?? []);
+      const activityData = await readSettledJson<{ actions?: AdminActionRow[] }>(activityRes);
+      if (activityData.ok) setActions(activityData.data?.actions ?? []);
 
-      const errorsData = (await errorsRes.json().catch(() => ({}))) as { events?: AdminErrorRow[] };
-      if (errorsRes.ok) setErrorEvents(errorsData.events ?? []);
+      const errorsData = await readSettledJson<{ events?: AdminErrorRow[] }>(errorsRes);
+      if (errorsData.ok) setErrorEvents(errorsData.data?.events ?? []);
 
-      const statusData = (await statusRes.json().catch(() => ({}))) as ServerStatus;
-      if (statusRes.ok) setServerStatus(statusData);
+      const statusData = await readSettledJson<ServerStatus>(statusRes);
+      if (statusData.ok && statusData.data) setServerStatus(statusData.data);
 
-      const backupsData = (await backupsRes.json().catch(() => ({}))) as { backups?: BackupFile[] };
-      if (backupsRes.ok) setBackupFiles(backupsData.backups ?? []);
+      const backupsData = await readSettledJson<{ backups?: BackupFile[] }>(backupsRes);
+      if (backupsData.ok) setBackupFiles(backupsData.data?.backups ?? []);
 
-      const botsData = (await botsRes.json().catch(() => ({}))) as { bots?: OpenClawTelegramBot[] };
-      if (botsRes.ok) setTelegramBots(botsData.bots ?? []);
+      const botsData = await readSettledJson<{ bots?: OpenClawTelegramBot[] }>(botsRes);
+      if (botsData.ok) setTelegramBots(botsData.data?.bots ?? []);
     } catch (e) {
       setError(String(e instanceof Error ? e.message : 'Ошибка'));
+    } finally {
+      setLoadingData(false);
     }
   }, [token]);
 
@@ -632,6 +648,7 @@ const Admin = () => {
   const directorCount = usersList.filter((u) => u.role === 'director').length;
   const employeeCount = usersList.filter((u) => u.role === 'employee').length;
   const adminCount = usersList.filter((u) => u.role === 'admin').length;
+  const isInitialLoading = loadingData && users === null;
   const handleLogout = () => {
     logout();
     navigate('/login', { replace: true });
@@ -685,11 +702,11 @@ const Admin = () => {
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
-            { label: 'Склады', value: companies.length, icon: Building2 },
-            { label: 'Пользователи', value: usersList.length, icon: Users },
-            { label: 'Директора', value: directorCount, icon: Shield },
-            { label: 'Сотрудники', value: employeeCount + adminCount, icon: UserPlus },
-            { label: 'Uptime', value: serverStatus ? formatDuration(serverStatus.uptimeSeconds) : '—', icon: Clock },
+            { label: 'Склады', value: isInitialLoading ? '…' : companies.length, icon: Building2 },
+            { label: 'Пользователи', value: isInitialLoading ? '…' : usersList.length, icon: Users },
+            { label: 'Директора', value: isInitialLoading ? '…' : directorCount, icon: Shield },
+            { label: 'Сотрудники', value: isInitialLoading ? '…' : employeeCount + adminCount, icon: UserPlus },
+            { label: 'Uptime', value: isInitialLoading ? '…' : serverStatus ? formatDuration(serverStatus.uptimeSeconds) : '—', icon: Clock },
           ].map((card) => (
             <div key={card.label} className="rounded-2xl border border-white/80 bg-white/86 p-4 shadow-[0_12px_34px_rgba(15,23,42,0.05)] backdrop-blur-md">
               <div className="flex items-center justify-between gap-3">
