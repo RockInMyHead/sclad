@@ -504,6 +504,64 @@ app.use((req, res, next) => {
   next();
 });
 
+function getPublicHealthStatus() {
+  const checks = {
+    process: 'ok',
+    database: 'ok',
+  };
+  const details = {
+    database: {
+      sizeBytes: 0,
+      modifiedAt: null,
+      quickCheck: 'unknown',
+    },
+    counts: {
+      users: 0,
+      companies: 0,
+      shelves: 0,
+      items: 0,
+    },
+  };
+
+  try {
+    db.prepare('SELECT 1 AS ok').get();
+    const quickRows = db.pragma('quick_check');
+    const quickCheck = quickRows?.[0]?.quick_check || 'unknown';
+    details.database.quickCheck = quickCheck;
+    if (quickCheck !== 'ok') checks.database = 'degraded';
+
+    const dbStats = statSync(dbPath);
+    details.database.sizeBytes = dbStats.size;
+    details.database.modifiedAt = dbStats.mtime.toISOString();
+
+    for (const table of Object.keys(details.counts)) {
+      details.counts[table] = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c;
+    }
+  } catch (e) {
+    checks.database = 'down';
+    details.database.quickCheck = e?.message || 'database check failed';
+  }
+
+  const ok = Object.values(checks).every((status) => status === 'ok');
+  return {
+    ok,
+    status: ok ? 'ok' : 'degraded',
+    service: 'smartspace-api',
+    now: new Date().toISOString(),
+    startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+    uptimeSeconds: Math.floor(process.uptime()),
+    pid: process.pid,
+    nodeVersion: process.version,
+    checks,
+    details,
+  };
+}
+
+app.get('/api/health', (req, res) => {
+  const health = getPublicHealthStatus();
+  res.status(health.ok ? 200 : 503).json(health);
+});
+
 function serializeUser(userRow) {
   if (!userRow) return null;
   let permissions = [];
