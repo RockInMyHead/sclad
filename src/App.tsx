@@ -9,6 +9,7 @@ import { CookieConsent } from "@/components/editorial/CookieConsent";
 import { AdminRoute } from "@/components/auth/AdminRoute";
 import { DirectorRoute } from "@/components/auth/DirectorRoute";
 import Home from "./pages/Home.tsx";
+import Admin from "./pages/Admin.tsx";
 
 const Index = lazy(() => import("./pages/Index.tsx"));
 const Account = lazy(() => import("./pages/Account.tsx"));
@@ -19,7 +20,6 @@ const CookiePolicy = lazy(() => import("./pages/CookiePolicy.tsx"));
 const PersonalDataConsent = lazy(() => import("./pages/PersonalDataConsent.tsx"));
 const UserAgreement = lazy(() => import("./pages/UserAgreement.tsx"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy.tsx"));
-const Admin = lazy(() => import("./pages/Admin.tsx"));
 const AdminWarehouseView = lazy(() => import("./pages/AdminWarehouseView.tsx"));
 const Employees = lazy(() => import("./pages/Employees.tsx"));
 const PublicItemView = lazy(() => import("./pages/PublicItemView.tsx"));
