@@ -8,8 +8,8 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { CookieConsent } from "@/components/editorial/CookieConsent";
 import { AdminRoute } from "@/components/auth/AdminRoute";
 import { DirectorRoute } from "@/components/auth/DirectorRoute";
+import Home from "./pages/Home.tsx";
 
-const Home = lazy(() => import("./pages/Home.tsx"));
 const Index = lazy(() => import("./pages/Index.tsx"));
 const Account = lazy(() => import("./pages/Account.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
