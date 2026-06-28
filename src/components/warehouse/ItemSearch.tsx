@@ -6,24 +6,43 @@ import { Search, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 
 export interface ItemSearchHit {
+  objectType?: 'item' | 'box';
+  objectId?: string;
+  objectName?: string;
   itemId: string;
   itemName: string;
   itemDescription: string;
   layer: number;
   positionInLayer: number;
-  palletId: string;
-  palletName: string;
+  palletId: string | null;
+  palletName: string | null;
   shelfLevel: number;
   palletSlot: number;
-  shelfId: string;
+  shelfId: string | null;
   shelfName: string;
+  boxId?: string | null;
+  boxName?: string | null;
+  groundPosition?: [number, number] | null;
+}
+
+function getHitContainerLabel(hit: ItemSearchHit): string {
+  if (hit.palletName) return hit.palletName;
+  if (hit.boxName && hit.objectType !== 'item') return hit.boxName;
+  if (hit.boxName) return `Коробка: ${hit.boxName}`;
+  if (hit.shelfId) return 'Прямо на стеллаже';
+  return 'На полу';
 }
 
 export const ItemSearch = () => {
   const token = useAuthStore((s) => s.token);
   const selectShelf = useWarehouseStore((s) => s.selectShelf);
-  const selectItem = useWarehouseStore((s) => s.selectItem);
+  const highlightItem = useWarehouseStore((s) => s.highlightItem);
+  const setNavigationTargetFromItem = useWarehouseStore((s) => s.setNavigationTargetFromItem);
   const setTool = useWarehouseStore((s) => s.setTool);
+  const items = useWarehouseStore((s) => s.items);
+  const boxes = useWarehouseStore((s) => s.boxes);
+  const pallets = useWarehouseStore((s) => s.pallets);
+  const shelves = useWarehouseStore((s) => s.shelves);
 
   const [q, setQ] = useState('');
   const [results, setResults] = useState<ItemSearchHit[]>([]);
@@ -39,25 +58,105 @@ export const ItemSearch = () => {
   }, []);
 
   useEffect(() => {
-    if (!token || q.trim().length < 1) {
+    const query = q.trim();
+    if (query.length < 1) {
       setResults([]);
       setLoading(false);
       return;
     }
 
+    const lower = query.toLowerCase();
+    const localItemHits: ItemSearchHit[] = items
+      .filter((item) => {
+        return (
+          item.name.toLowerCase().includes(lower) ||
+          item.id.toLowerCase().includes(lower) ||
+          item.description.toLowerCase().includes(lower)
+        );
+      })
+      .map((item) => {
+        const pallet = item.palletId ? pallets.find((p) => p.id === item.palletId) : undefined;
+        const box = item.boxId ? boxes.find((b) => b.id === item.boxId) : undefined;
+        const shelfId = pallet?.shelfId ?? box?.shelfId ?? item.shelfId ?? null;
+        const shelf = shelfId ? shelves.find((s) => s.id === shelfId) : undefined;
+        return {
+          objectType: 'item' as const,
+          objectId: item.id,
+          objectName: item.name,
+          itemId: item.id,
+          itemName: item.name,
+          itemDescription: item.description,
+          layer: item.layer,
+          positionInLayer: item.position,
+          palletId: pallet?.id ?? null,
+          palletName: pallet?.name ?? null,
+          boxId: box?.id ?? null,
+          boxName: box?.name ?? null,
+          shelfLevel: pallet?.shelfLevel ?? box?.shelfLevel ?? item.shelfLevel ?? 0,
+          palletSlot: pallet?.position ?? box?.position ?? item.shelfSlot ?? 0,
+          shelfId,
+          shelfName: shelf?.name ?? 'Зона хранения',
+          groundPosition: item.groundPosition ?? box?.groundPosition ?? null,
+        };
+      });
+    const localBoxHits: ItemSearchHit[] = boxes
+      .filter((box) => box.name.toLowerCase().includes(lower) || box.id.toLowerCase().includes(lower))
+      .map((box) => {
+        const shelf = box.shelfId ? shelves.find((s) => s.id === box.shelfId) : undefined;
+        return {
+          objectType: 'box' as const,
+          objectId: box.id,
+          objectName: box.name,
+          itemId: box.id,
+          itemName: box.name,
+          itemDescription: '',
+          layer: 0,
+          positionInLayer: box.position,
+          palletId: null,
+          palletName: null,
+          boxId: box.id,
+          boxName: box.name,
+          shelfLevel: box.shelfLevel,
+          palletSlot: box.position,
+          shelfId: box.shelfId,
+          shelfName: shelf?.name ?? 'Зона хранения',
+          groundPosition: box.groundPosition ?? null,
+        };
+      });
+    const localHits = [...localItemHits, ...localBoxHits];
+
+    const mergeResults = (remoteHits: ItemSearchHit[]) => {
+      const seen = new Set<string>();
+      const merged: ItemSearchHit[] = [];
+      for (const hit of [...localHits, ...remoteHits]) {
+        const key = `${hit.objectType ?? 'item'}:${hit.objectId ?? hit.itemId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(hit);
+      }
+      setResults(merged.slice(0, 80));
+    };
+
+    if (!token) {
+      mergeResults([]);
+      setLoading(false);
+      return;
+    }
+
+    mergeResults([]);
     setLoading(true);
     const t = setTimeout(() => {
       void (async () => {
         try {
           const res = await fetch(
-            `/api/warehouse/items/search?q=${encodeURIComponent(q.trim())}`,
+            `/api/warehouse/items/search?q=${encodeURIComponent(query)}`,
             { headers: { Authorization: `Bearer ${token}` } },
           );
           if (!res.ok) throw new Error('search');
           const data = (await res.json()) as { results?: ItemSearchHit[] };
-          setResults(data.results ?? []);
+          mergeResults(data.results ?? []);
         } catch {
-          setResults([]);
+          mergeResults([]);
           toast.error('Поиск недоступен');
         } finally {
           setLoading(false);
@@ -66,55 +165,72 @@ export const ItemSearch = () => {
     }, 280);
 
     return () => clearTimeout(t);
-  }, [q, token]);
+  }, [boxes, items, pallets, q, shelves, token]);
 
   const onPick = (hit: ItemSearchHit) => {
+    const objectType = hit.objectType ?? 'item';
+    const objectId = hit.objectId ?? hit.itemId;
+    const objectName = hit.objectName ?? hit.itemName;
     setTool('select');
-    selectShelf(hit.shelfId);
-    selectItem(hit.itemId);
+    selectShelf(objectType === 'box' ? hit.shelfId : null);
+    highlightItem(objectId, objectType);
+    setNavigationTargetFromItem(objectId, objectType);
     setQ('');
     setResults([]);
-    toast.success(
-      `${hit.itemName}: ${hit.shelfName}, ${hit.palletName}, ярус ${hit.shelfLevel + 1}, слот ${hit.palletSlot + 1}, слой ${hit.layer + 1}`,
-    );
+    if (!hit.shelfId) {
+      toast.success(`${objectName}: Зона хранения, на полу`);
+    } else {
+      toast.success(
+        `${objectName}: ${hit.shelfName}, ${getHitContainerLabel(hit)}, ярус ${hit.shelfLevel + 1}, слот ${hit.palletSlot + 1}`,
+      );
+    }
   };
 
   return (
     <div ref={wrapRef} className="relative">
       <div className="relative">
-        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#66473B]" />
+        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
         <Input
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Поиск товара (название, id, описание)…"
-          className="h-9 border-[#66473B] bg-[#181818] pl-8 font-mono text-xs text-[#EBDCC4] placeholder:text-[#66473B] focus-visible:ring-[#DC9F85]"
+          className="h-9 rounded-2xl border border-white/70 bg-white/90 pl-8 text-xs text-slate-900 shadow-[0_10px_32px_rgba(15,23,42,0.05)] placeholder:text-slate-400 focus-visible:ring-sky-500"
           disabled={!token}
         />
       </div>
       {loading && q.trim().length > 0 && (
-        <p className="mt-1 font-mono text-[10px] text-[#B6A596]">Поиск…</p>
+        <p className="mt-1 text-[10px] text-slate-500">Поиск…</p>
       )}
       {results.length > 0 && (
-        <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-[4px] border border-[#66473B] bg-[#181818] shadow-none">
-          {results.map((hit) => (
+        <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-white/70 bg-white/95 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-md">
+          {results.map((hit) => {
+            const objectType = hit.objectType ?? 'item';
+            const objectId = hit.objectId ?? hit.itemId;
+            const objectName = hit.objectName ?? hit.itemName;
+            const isGround = !hit.shelfId;
+            return (
             <button
-              key={hit.itemId}
+              key={`${objectType}-${objectId}`}
               type="button"
               onClick={() => onPick(hit)}
-              className="w-full border-b border-[#35211A] px-2.5 py-2 text-left text-xs text-[#EBDCC4] transition-colors last:border-0 hover:bg-[#35211A]"
+              className="w-full border-b border-slate-100 px-2.5 py-2 text-left text-xs text-slate-900 transition-colors last:border-0 hover:bg-slate-50"
             >
-              <div className="truncate font-medium">{hit.itemName}</div>
-              <div className="mt-0.5 flex items-start gap-1 font-mono text-[10px] leading-snug text-[#B6A596]">
-                <MapPin className="w-3 h-3 shrink-0 mt-0.5" />
+              <div className="truncate font-medium">{objectName}</div>
+              <div className="mt-0.5 flex items-start gap-1 text-[10px] leading-snug text-slate-500">
+                <MapPin className="mt-0.5 h-3 w-3 shrink-0" />
                 <span>
-                  {hit.shelfName} · {hit.palletName}
+                  {isGround ? 'Зона хранения · на полу' : `${hit.shelfName} · ${getHitContainerLabel(hit)}`}
                   <br />
-                  Ярус стеллажа {hit.shelfLevel + 1}, поз. в ряду {hit.palletSlot + 1} · слой коробок{' '}
-                  {hit.layer + 1}
+                  {isGround
+                    ? 'Напольное хранение'
+                    : `Ярус стеллажа ${hit.shelfLevel + 1}, поз. в ряду ${hit.palletSlot + 1}${
+                        objectType === 'item' ? ` · слой ${hit.layer + 1}` : ''
+                      }`}
                 </span>
               </div>
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

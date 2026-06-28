@@ -1,9 +1,7 @@
 import { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuthStore } from '@/store/authStore';
-import { NoiseOverlay } from '@/components/editorial/NoiseOverlay';
-
-const BG = '#181818';
+import { canUser, useAuthStore } from '@/store/authStore';
+import { PageShell } from '@/components/editorial/PageShell';
 
 /** Только для role === director (доступ к /admin) */
 export const DirectorRoute = ({ children }: { children: React.ReactNode }) => {
@@ -13,18 +11,14 @@ export const DirectorRoute = ({ children }: { children: React.ReactNode }) => {
   const hydrate = useAuthStore((s) => s.hydrate);
 
   useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
+    if (!ready) void hydrate();
+  }, [hydrate, ready]);
 
   if (!ready) {
     return (
-      <div
-        className="relative flex h-screen items-center justify-center font-['General_Sans'] text-sm font-light text-[#B6A596]"
-        style={{ backgroundColor: BG }}
-      >
-        <NoiseOverlay />
-        <span className="relative z-10 tracking-[0.2em]">Проверка сессии…</span>
-      </div>
+      <PageShell tag="AUTH" title="Проверка сессии" intro="Подготавливаем доступ к панели управления." backTo="/">
+        <span className="text-sm font-medium uppercase tracking-[0.2em] text-slate-500">Проверка сессии…</span>
+      </PageShell>
     );
   }
 
@@ -32,7 +26,7 @@ export const DirectorRoute = ({ children }: { children: React.ReactNode }) => {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (user.role !== 'director') {
+  if (user.role !== 'director' && !canUser(user, 'manage_employees')) {
     return <Navigate to="/app" replace />;
   }
 

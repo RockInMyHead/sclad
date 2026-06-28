@@ -1,5 +1,6 @@
-import { useLocation } from "react-router-dom";
-import { useEffect } from "react";
+import { useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+import { PageShell } from '@/components/editorial/PageShell';
 
 const NotFound = () => {
   const location = useLocation();
@@ -9,15 +10,14 @@ const NotFound = () => {
   }, [location.pathname]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted">
-      <div className="text-center">
-        <h1 className="mb-4 text-4xl font-bold">404</h1>
-        <p className="mb-4 text-xl text-muted-foreground">Oops! Page not found</p>
-        <a href="/" className="text-primary underline hover:text-primary/90">
-          Return to Home
-        </a>
-      </div>
-    </div>
+    <PageShell tag="404" title="Страница не найдена" intro="Запрошенный адрес отсутствует или был перемещён." backTo="/">
+      <a
+        href="/"
+        className="inline-flex min-h-12 items-center justify-center rounded-full bg-slate-950 px-5 text-sm font-bold text-white transition hover:bg-slate-800"
+      >
+        На главную
+      </a>
+    </PageShell>
   );
 };
 

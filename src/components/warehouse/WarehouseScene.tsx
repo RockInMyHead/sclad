@@ -4,9 +4,12 @@ import { Grid } from '@react-three/drei';
 import { WarehouseFloor } from './WarehouseFloor';
 import { FloorZones } from './FloorZones';
 import { ShelfMesh } from './ShelfMesh';
+import { GroundBoxMesh } from './GroundBoxMesh';
+import { GroundItemMesh } from './GroundItemMesh';
 import { NavigationRoute } from './NavigationRoute';
 import { VirtualWorkers } from './VirtualWorkers';
 import { WarehouseCameraRig } from './WarehouseCameraRig';
+import { SceneObjectMesh } from './SceneObjectMesh';
 import { useWarehouseStore } from '@/store/warehouseStore';
 import { Suspense } from 'react';
 import { EW_SCENE } from '@/lib/editorialWarehouse';
@@ -14,14 +17,34 @@ import { EW_SCENE } from '@/lib/editorialWarehouse';
 export const WarehouseScene = () => {
   const shelves = useWarehouseStore((s) => s.shelves);
   const pallets = useWarehouseStore((s) => s.pallets);
+  const boxes = useWarehouseStore((s) => s.boxes);
   const items = useWarehouseStore((s) => s.items);
+  const floorPlan = useWarehouseStore((s) => s.floorPlan);
+  const sceneObjects = useWarehouseStore((s) => s.sceneObjects);
+  const activeRoomId = useWarehouseStore((s) => s.activeRoomId);
+  const activeFloorIndex = useWarehouseStore((s) => s.activeFloorIndex);
+  const inActiveScope = (object: { roomId?: string; floorIndex?: number }) =>
+    (object.roomId ?? activeRoomId) === activeRoomId && (object.floorIndex ?? 0) === activeFloorIndex;
+  const visibleShelves = shelves.filter(inActiveScope);
+  const visibleShelfIds = new Set(visibleShelves.map((shelf) => shelf.id));
+  const visiblePallets = pallets.filter((pallet) => visibleShelfIds.has(pallet.shelfId) && inActiveScope(pallet));
+  const visibleBoxes = boxes.filter((box) =>
+    box.shelfId ? visibleShelfIds.has(box.shelfId) : Boolean(box.groundPosition) && inActiveScope(box),
+  );
+  const visibleItems = items.filter((item) => {
+    if (item.palletId) return visiblePallets.some((pallet) => pallet.id === item.palletId);
+    if (item.boxId) return visibleBoxes.some((box) => box.id === item.boxId);
+    if (item.shelfId) return visibleShelfIds.has(item.shelfId) && inActiveScope(item);
+    return Boolean(item.groundPosition) && inActiveScope(item);
+  });
+  const groundBoxes = visibleBoxes.filter((box) => !box.shelfId && box.groundPosition);
+  const groundItems = visibleItems.filter((item) => !item.palletId && !item.boxId && !item.shelfId && item.groundPosition);
 
   return (
     <Canvas
-      /* "percentage" в R3F = PCF (жёсткие полосы); soft = PCFSoft — мягче и меньше артефактов */
-      shadows="soft"
+      shadows="percentage"
       camera={{ position: [0, 22, 19], fov: 50, near: 0.5, far: 120 }}
-      style={{ background: EW_SCENE.canvasBg }}
+      style={{ width: '100%', height: '100%', background: EW_SCENE.canvasBg }}
       gl={{
         toneMapping: THREE.ACESFilmicToneMapping,
         toneMappingExposure: 1.05,
@@ -72,8 +95,8 @@ export const WarehouseScene = () => {
         <NavigationRoute />
 
         <Grid
-          args={[40, 40]}
-          position={[0, 0.01, 0]}
+          args={[floorPlan.width, floorPlan.depth]}
+          position={[floorPlan.centerX, 0.01, floorPlan.centerZ]}
           cellSize={1}
           cellColor={EW_SCENE.gridCell}
           sectionSize={5}
@@ -83,14 +106,34 @@ export const WarehouseScene = () => {
           infiniteGrid={false}
         />
 
-        {shelves.map((shelf) => {
-          const shelfPallets = pallets.filter((p) => p.shelfId === shelf.id);
+        {visibleShelves.map((shelf) => {
+          const shelfPallets = visiblePallets.filter((p) => p.shelfId === shelf.id);
+          const shelfBoxes = visibleBoxes.filter((b) => b.shelfId === shelf.id);
           const palletIds = new Set(shelfPallets.map((p) => p.id));
-          const shelfItems = items.filter((i) => palletIds.has(i.palletId));
+          const boxIds = new Set(shelfBoxes.map((b) => b.id));
+          const shelfItems = visibleItems.filter((i) =>
+            (i.palletId && palletIds.has(i.palletId)) ||
+            (i.boxId && boxIds.has(i.boxId)) ||
+            (!i.palletId && !i.boxId && i.shelfId === shelf.id)
+          );
           return (
-            <ShelfMesh key={shelf.id} shelf={shelf} pallets={shelfPallets} items={shelfItems} />
+            <ShelfMesh key={shelf.id} shelf={shelf} pallets={shelfPallets} boxes={shelfBoxes} items={shelfItems} />
           );
         })}
+
+        {groundBoxes.map((box) => (
+          <GroundBoxMesh key={box.id} box={box} />
+        ))}
+
+        {groundItems.map((item) => (
+          <GroundItemMesh key={item.id} item={item} />
+        ))}
+
+        {sceneObjects
+          .filter((object) => object.roomId === activeRoomId && object.floorIndex === activeFloorIndex)
+          .map((object) => (
+            <SceneObjectMesh key={object.id} object={object} />
+          ))}
 
         <VirtualWorkers />
 

@@ -1,9 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { NoiseOverlay } from '@/components/editorial/NoiseOverlay';
 import { toast } from 'sonner';
-
-const BG = '#181818';
+import { PageShell } from '@/components/editorial/PageShell';
 
 const ResetPassword = () => {
   const navigate = useNavigate();
@@ -58,45 +56,21 @@ const ResetPassword = () => {
     "mb-2 block font-['General_Sans'] text-[10px] font-medium uppercase tracking-[0.28em] text-[#B6A596] md:text-[11px]";
 
   return (
-    <div
-      className="relative min-h-screen overflow-x-hidden font-['General_Sans'] font-light text-[#EBDCC4] antialiased"
-      style={{ backgroundColor: BG }}
-    >
-      <NoiseOverlay />
-
-      <nav className="absolute left-0 right-0 top-0 z-40 flex items-center gap-4 px-5 py-7 md:gap-8 md:px-10 md:py-9">
-        <Link
-          to="/login"
-          className="shrink-0 font-['Clash_Grotesk'] text-[10px] font-semibold uppercase tracking-[0.22em] text-[#B6A596] transition-colors hover:text-[#EBDCC4] md:text-xs"
-        >
-          ← Ко входу
-        </Link>
-        <div className="h-px min-w-0 flex-1 bg-[#35211A]" aria-hidden />
-        <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.2em] text-[#35211A] md:text-[11px]">
-          SD—RESET
-        </span>
-      </nav>
-
-      <main className="relative z-10 mx-auto flex min-h-screen max-w-md flex-col justify-center px-5 pb-16 pt-28 md:px-6 md:pt-32">
-        <div className="mb-8">
+    <PageShell tag="SD—RESET" title="Сброс пароля" intro="Задайте новый пароль для входа. Ссылка из письма действует 1 час." backTo="/login">
+      <div className="space-y-6">
+        <div>
           <div className="mb-4 flex items-center gap-3">
-            <div className="h-px w-4 bg-[#DC9F85]" aria-hidden />
-            <span className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#35211A] md:text-[11px]">
+            <div className="h-px w-4 bg-sky-500" aria-hidden />
+            <span className="text-[10px] font-medium uppercase tracking-[0.32em] text-slate-500 md:text-[11px]">
               Новый пароль
             </span>
           </div>
-          <h1 className="font-['Clash_Grotesk'] text-3xl font-bold uppercase leading-[0.9] tracking-tight text-[#EBDCC4] md:text-4xl">
-            Сброс пароля
-          </h1>
-          <p className="mt-3 text-sm font-light leading-relaxed text-[#B6A596]">
-            Задайте новый пароль для входа. Ссылка из письма действует 1 час.
-          </p>
         </div>
 
         {!token ? (
-          <p className="text-sm text-[#B6A596]">
+          <p className="text-sm text-slate-600">
             Откройте страницу по ссылке из письма или{' '}
-            <Link to="/login" className="text-[#DC9F85] underline underline-offset-4 hover:text-[#EBDCC4]">
+            <Link to="/login" className="text-sky-700 underline underline-offset-4 hover:text-sky-900">
               вернитесь ко входу
             </Link>
             .
@@ -136,15 +110,15 @@ const ResetPassword = () => {
             <button
               type="submit"
               disabled={loading}
-              className="min-h-[52px] w-full rounded-[4px] border-0 px-4 text-xs font-bold uppercase tracking-[0.2em] transition-opacity disabled:opacity-50"
-              style={{ backgroundColor: '#DC9F85', color: BG }}
+              className="min-h-[52px] w-full rounded-full border-0 px-4 text-xs font-bold uppercase tracking-[0.2em] transition-opacity disabled:opacity-50"
+              style={{ backgroundColor: '#0f172a', color: 'white' }}
             >
               {loading ? 'Сохранение…' : 'Сохранить пароль'}
             </button>
           </form>
         )}
-      </main>
-    </div>
+      </div>
+    </PageShell>
   );
 };
 

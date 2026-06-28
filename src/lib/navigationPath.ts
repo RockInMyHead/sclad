@@ -146,7 +146,7 @@ function findNearestWalkableCell(
   return best;
 }
 
-function bfsPath(
+function findPath(
   walkable: boolean[][],
   nx: number,
   nz: number,
@@ -157,20 +157,37 @@ function bfsPath(
 ): [number, number][] | null {
   if (sx === ex && sz === ez) return [[sx, sz]];
   const key = (x: number, z: number) => `${x},${z}`;
-  const q: [number, number][] = [[sx, sz]];
+  const heuristic = (x: number, z: number) => Math.hypot(ex - x, ez - z);
+  const open: [number, number][] = [[sx, sz]];
   const prev = new Map<string, [number, number] | null>();
+  const cost = new Map<string, number>();
   prev.set(key(sx, sz), null);
-  const visited = new Set<string>([key(sx, sz)]);
+  cost.set(key(sx, sz), 0);
 
-  const neigh = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
+  const neigh: [number, number, number][] = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [-1, -1, Math.SQRT2],
   ];
 
-  while (q.length > 0) {
-    const [ix, iz] = q.shift()!;
+  while (open.length > 0) {
+    let bestIdx = 0;
+    let bestScore = Infinity;
+    for (let i = 0; i < open.length; i += 1) {
+      const [x, z] = open[i];
+      const score = (cost.get(key(x, z)) ?? Infinity) + heuristic(x, z);
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    const [ix, iz] = open.splice(bestIdx, 1)[0];
+
     if (ix === ex && iz === ez) {
       const out: [number, number][] = [];
       let cur: [number, number] | null = [ix, iz];
@@ -182,16 +199,20 @@ function bfsPath(
       out.reverse();
       return out;
     }
-    for (const [dx, dz] of neigh) {
+    for (const [dx, dz, stepCost] of neigh) {
       const nx_ = ix + dx;
       const nz_ = iz + dz;
       if (nx_ < 0 || nx_ >= nx || nz_ < 0 || nz_ >= nz) continue;
       if (!walkable[nz_][nx_]) continue;
+      if (dx !== 0 && dz !== 0 && (!walkable[iz][nx_] || !walkable[nz_][ix])) continue;
       const nk = key(nx_, nz_);
-      if (visited.has(nk)) continue;
-      visited.add(nk);
+      const nextCost = (cost.get(key(ix, iz)) ?? Infinity) + stepCost;
+      if (nextCost >= (cost.get(nk) ?? Infinity)) continue;
+      cost.set(nk, nextCost);
       prev.set(nk, [ix, iz]);
-      q.push([nx_, nz_]);
+      if (!open.some(([x, z]) => x === nx_ && z === nz_)) {
+        open.push([nx_, nz_]);
+      }
     }
   }
 
@@ -239,7 +260,7 @@ export function computeNavigationPath(
     return { points: [start, end], fallbackStraight: true };
   }
 
-  const pathCells = bfsPath(
+  const pathCells = findPath(
     walkable,
     nx,
     nz,

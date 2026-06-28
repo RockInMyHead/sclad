@@ -16,16 +16,11 @@ export interface VWorker {
   targetPosition: [number, number] | null;
   speed: number;
   color: string;
-  /** Данные с сервера Paperclip — без случайных «складских» задач в tick */
-  external?: boolean;
-  /** Индекс точки патруля по складу (стеллажи / зоны) */
   patrolLeg?: number;
-  /** Текущая «мысль» для 3D-пузыря */
   thoughtLine?: string;
-  /** Когда сменить фразу (ms epoch) */
   thoughtExpiresAt?: number;
-  /** Строка из лога run Paperclip (opencode) — не подменять шаблонами */
-  paperclipLiveThought?: string;
+  external?: boolean;
+  paperclipLiveThought?: boolean;
 }
 
 export interface VTask {
@@ -36,24 +31,6 @@ export interface VTask {
   status: 'pending' | 'in_progress' | 'done';
   targetShelfId?: string;
   createdAt: number;
-}
-
-/** Ответ GET /api/integrations/paperclip/live */
-export interface PaperclipLiveSnapshot {
-  enabled: boolean;
-  connected: boolean;
-  companyId: string | null;
-  companyName?: string;
-  uiUrl: string;
-  agents: VWorker[];
-  stats: { staff: number; busy: number; tasks: number };
-  error?: string;
-}
-
-/** Ответ GET /api/integrations/paperclip/config — не зависит от доступности Paperclip API */
-export interface PaperclipConfigSnapshot {
-  enabled: boolean;
-  uiUrl: string;
 }
 
 export const ROLE_LABELS: Record<VRole, string> = {
@@ -134,58 +111,18 @@ function createInitialWorkers(): VWorker[] {
   });
 }
 
-function paperclipThoughtFallback(w: VWorker): string {
-  const t = w.currentTask?.title?.trim();
-  if (t) return `Выполняю: ${t}`;
-  return 'Ожидание событий из run Paperclip…';
-}
-
-function mergePaperclipWorkers(prev: VWorker[], incoming: VWorker[]): VWorker[] {
-  const prevById = new Map(prev.map((w) => [w.id, w]));
-  return incoming.map((a) => {
-    const p = prevById.get(a.id);
-    const live = (a as { liveThought?: string | null }).liveThought;
-    const hasLive = Boolean(live && String(live).trim());
-    const merged: VWorker = {
-      ...a,
-      external: true,
-      position: p?.position ?? a.position,
-      targetPosition: p?.targetPosition ?? null,
-      speed: p?.speed ?? a.speed,
-      patrolLeg: p?.patrolLeg,
-      paperclipLiveThought: hasLive ? String(live).trim() : undefined,
-      thoughtLine: hasLive ? String(live).trim() : paperclipThoughtFallback({ ...a, external: true }),
-      thoughtExpiresAt: p?.thoughtExpiresAt,
-    };
-    return merged;
-  });
-}
-
 interface VCompanyState {
   workers: VWorker[];
   tasks: VTask[];
   selectedWorkerId: string | null;
   simulationRunning: boolean;
-  dataSource: 'demo' | 'paperclip';
-  paperclipConnected: boolean;
-  paperclipError: string | null;
-  /** URL из live-снимка (приоритет для iframe) */
-  paperclipUiUrl: string | null;
-  paperclipCompanyName: string | null;
-  /** В server/.env задан PAPERCLIP_API_URL — вкладка Paperclip показывается даже если live недоступен */
-  paperclipFeatureEnabled: boolean;
-  /** URL UI из /config (стабильный fallback для iframe) */
-  paperclipConfigUiUrl: string | null;
+  dataSource?: 'local' | 'paperclip';
+  paperclipConnected?: boolean;
   selectWorker: (id: string | null) => void;
   startSimulation: () => void;
   stopSimulation: () => void;
   tick: (dt: number) => void;
-  applyPaperclipLive: (snap: PaperclipLiveSnapshot) => void;
-  applyPaperclipConfig: (cfg: PaperclipConfigSnapshot) => void;
-  /** 8 демо-сотрудников — только если Paperclip не задан на сервере */
   seedDemoWorkers: () => void;
-  /** Режим «только Paperclip»: пустой пол до прихода агентов с API */
-  switchToPaperclipOnlyLayout: (uiUrl: string | null) => void;
 }
 
 export const useVirtualCompanyStore = create<VCompanyState>((set, get) => ({
@@ -193,13 +130,8 @@ export const useVirtualCompanyStore = create<VCompanyState>((set, get) => ({
   tasks: [],
   selectedWorkerId: null,
   simulationRunning: false,
-  dataSource: 'demo',
+  dataSource: 'local',
   paperclipConnected: false,
-  paperclipError: null,
-  paperclipUiUrl: null,
-  paperclipCompanyName: null,
-  paperclipFeatureEnabled: false,
-  paperclipConfigUiUrl: null,
 
   selectWorker: (id) => set({ selectedWorkerId: id }),
 
@@ -208,97 +140,16 @@ export const useVirtualCompanyStore = create<VCompanyState>((set, get) => ({
   stopSimulation: () => set({ simulationRunning: false }),
 
   seedDemoWorkers: () =>
-    set((state) => ({
+    set({
       workers: createInitialWorkers(),
       tasks: [],
       selectedWorkerId: null,
-      dataSource: 'demo',
-      paperclipConnected: false,
-      paperclipError: null,
-      paperclipUiUrl: null,
-      paperclipCompanyName: null,
-      paperclipFeatureEnabled: state.paperclipFeatureEnabled,
-      paperclipConfigUiUrl: state.paperclipConfigUiUrl,
-    })),
-
-  applyPaperclipConfig: (cfg) =>
-    set({
-      paperclipFeatureEnabled: Boolean(cfg.enabled),
-      paperclipConfigUiUrl:
-        cfg.enabled && typeof cfg.uiUrl === 'string' && cfg.uiUrl.trim() ? cfg.uiUrl.trim() : null,
-    }),
-
-  switchToPaperclipOnlyLayout: (uiUrl) =>
-    set({
-      workers: [],
-      tasks: [],
-      selectedWorkerId: null,
       simulationRunning: false,
-      dataSource: 'paperclip',
-      paperclipConnected: false,
-      paperclipError: null,
-      paperclipUiUrl: uiUrl,
-      paperclipCompanyName: null,
-    }),
-
-  applyPaperclipLive: (snap) =>
-    set((state) => {
-      if (!snap.enabled) {
-        if (state.dataSource !== 'paperclip') {
-          return {
-            paperclipConnected: false,
-            paperclipError: null,
-            paperclipUiUrl: null,
-            paperclipCompanyName: null,
-          };
-        }
-        return {
-          workers: createInitialWorkers(),
-          tasks: [],
-          selectedWorkerId: null,
-          simulationRunning: false,
-          dataSource: 'demo',
-          paperclipConnected: false,
-          paperclipError: null,
-          paperclipUiUrl: null,
-          paperclipCompanyName: null,
-        };
-      }
-
-      const baseMeta = {
-        paperclipUiUrl: snap.uiUrl || null,
-        paperclipCompanyName: snap.companyName ?? null,
-      };
-
-      if (!snap.connected) {
-        return {
-          paperclipConnected: false,
-          paperclipError: snap.error ?? null,
-          dataSource: 'paperclip',
-          workers: [],
-          tasks: [],
-          selectedWorkerId: null,
-          simulationRunning: false,
-          ...baseMeta,
-        };
-      }
-
-      const workers = mergePaperclipWorkers(state.workers, snap.agents);
-
-      return {
-        workers,
-        dataSource: 'paperclip',
-        paperclipConnected: true,
-        paperclipError: null,
-        ...baseMeta,
-      };
     }),
 
   tick: (dt) => {
-    const { workers, simulationRunning, dataSource, paperclipConnected } = get();
-    /** Демо-режим: только по кнопке «Симуляция». Paperclip: всегда при живом API — без «симуляции». */
-    const livePaperclip = dataSource === 'paperclip' && paperclipConnected;
-    if (!simulationRunning && !livePaperclip) return;
+    const { workers, simulationRunning } = get();
+    if (!simulationRunning) return;
 
     const { shelves, floorZones } = useWarehouseStore.getState();
     const waypoints = buildPatrolWaypoints(shelves, floorZones);
@@ -308,50 +159,31 @@ export const useVirtualCompanyStore = create<VCompanyState>((set, get) => ({
       const updated = { ...w };
       const now = Date.now();
 
-      if (updated.external) {
-        updated.thoughtLine = updated.paperclipLiveThought ?? paperclipThoughtFallback(updated);
-      } else if (!updated.paperclipLiveThought) {
-        if (!updated.thoughtExpiresAt || now > updated.thoughtExpiresAt) {
-          updated.thoughtLine = pickThoughtLine(updated);
-          updated.thoughtExpiresAt = now + 2600 + Math.random() * 1400;
-        }
-      } else {
-        updated.thoughtLine = updated.paperclipLiveThought;
+      if (!updated.thoughtExpiresAt || now > updated.thoughtExpiresAt) {
+        updated.thoughtLine = pickThoughtLine(updated);
+        updated.thoughtExpiresAt = now + 2600 + Math.random() * 1400;
       }
 
       let leg = updated.patrolLeg ?? initialPatrolLeg(updated.id, nWp);
       const wpAt = (): [number, number] => waypoints[leg % nWp];
 
-      if (!updated.external) {
-        if (!updated.currentTask && Math.random() < 0.008) {
-          const tmpl = TASK_TEMPLATES[Math.floor(Math.random() * TASK_TEMPLATES.length)];
-          const task: VTask = {
-            ...tmpl,
-            id: genTaskId(),
-            assigneeId: w.id,
-            status: 'in_progress',
-            createdAt: Date.now(),
-          };
-          updated.currentTask = task;
-          updated.status = 'moving';
-          updated.targetPosition = wpAt();
-          updated.patrolLeg = leg;
-        }
-      } else if (
-        !updated.targetPosition &&
-        updated.external &&
-        updated.currentTask &&
-        updated.status === 'working' &&
-        Math.random() < 0.004
-      ) {
-        /* Патруль по стеллажам/зонам во время задачи Paperclip */
-        updated.targetPosition = wpAt();
+      if (!updated.currentTask && Math.random() < 0.008) {
+        const tmpl = TASK_TEMPLATES[Math.floor(Math.random() * TASK_TEMPLATES.length)];
+        const task: VTask = {
+          ...tmpl,
+          id: genTaskId(),
+          assigneeId: w.id,
+          status: 'in_progress',
+          createdAt: Date.now(),
+        };
+        updated.currentTask = task;
         updated.status = 'moving';
-        updated.patrolLeg = leg;
-      } else if (!updated.targetPosition && updated.external && !(updated.currentTask && updated.status === 'working') && Math.random() < 0.008) {
         updated.targetPosition = wpAt();
-        updated.status = 'moving';
         updated.patrolLeg = leg;
+      } else if (!updated.targetPosition && Math.random() < 0.006) {
+        updated.targetPosition = wpAt();
+        updated.patrolLeg = leg;
+        updated.status = 'moving';
       }
 
       if (updated.targetPosition) {
@@ -363,9 +195,7 @@ export const useVirtualCompanyStore = create<VCompanyState>((set, get) => ({
           updated.targetPosition = null;
           leg = (leg + 1) % nWp;
           updated.patrolLeg = leg;
-          if (updated.external) {
-            updated.status = updated.currentTask ? 'working' : 'idle';
-          } else if (updated.currentTask) {
+          if (updated.currentTask) {
             if (updated.status === 'moving') {
               updated.status = 'working';
             } else if (Math.random() < 0.02) {
@@ -383,7 +213,7 @@ export const useVirtualCompanyStore = create<VCompanyState>((set, get) => ({
             updated.position[1] + (dz / dist) * Math.min(step, dist),
           ];
         }
-      } else if (!updated.external) {
+      } else if (!updated.currentTask) {
         if (updated.status === 'working' && Math.random() < 0.012) {
           updated.targetPosition = wpAt();
           updated.patrolLeg = leg;

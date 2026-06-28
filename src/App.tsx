@@ -15,8 +15,15 @@ import UserAgreement from "./pages/UserAgreement.tsx";
 import PrivacyPolicy from "./pages/PrivacyPolicy.tsx";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { CookieConsent } from "@/components/editorial/CookieConsent";
+import { AdminRoute } from "@/components/auth/AdminRoute";
 import { DirectorRoute } from "@/components/auth/DirectorRoute";
 import Admin from "./pages/Admin.tsx";
+import AdminWarehouseView from "./pages/AdminWarehouseView.tsx";
+import Employees from "./pages/Employees.tsx";
+import PublicItemView from "./pages/PublicItemView.tsx";
+import PrintConstructor from "./pages/PrintConstructor.tsx";
+import Actions from "./pages/Actions.tsx";
+import Receiving from "./pages/Receiving.tsx";
 
 const queryClient = new QueryClient();
 
@@ -37,15 +44,31 @@ const App = () => (
           <Route
             path="/admin"
             element={
-              <DirectorRoute>
+              <AdminRoute>
                 <Admin />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/admin/warehouse/:companyId"
+            element={
+              <AdminRoute>
+                <AdminWarehouseView />
+              </AdminRoute>
+            }
+          />
+          <Route
+            path="/employees"
+            element={
+              <DirectorRoute>
+                <Employees />
               </DirectorRoute>
             }
           />
           <Route
             path="/app"
             element={
-              <ProtectedRoute>
+              <ProtectedRoute permission="view_warehouse">
                 <Index />
               </ProtectedRoute>
             }
@@ -58,6 +81,31 @@ const App = () => (
               </ProtectedRoute>
             }
           />
+          <Route
+            path="/constructor"
+            element={
+              <ProtectedRoute permission="view_warehouse">
+                <PrintConstructor />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/actions"
+            element={
+              <ProtectedRoute permission="view_warehouse">
+                <Actions />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/actions/receiving"
+            element={
+              <ProtectedRoute permission="view_warehouse">
+                <Receiving />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/public/item/:id" element={<PublicItemView />} />
           {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
           <Route path="*" element={<NotFound />} />
         </Routes>

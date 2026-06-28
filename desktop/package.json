@@ -1,0 +1,77 @@
+{
+  "name": "smartspace-builder-desktop",
+  "productName": "Open-Factory Smart Warehouse",
+  "version": "1.0.0",
+  "description": "Offline desktop app for warehouse management",
+  "author": "Open-Factory",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --publish never",
+    "build:mac": "electron-builder --mac --publish never",
+    "build:win": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.7.0"
+  },
+  "devDependencies": {
+    "electron": "^35.7.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "ru.openfactory.smartspace-builder",
+    "artifactName": "Open-Factory-Smart-Warehouse-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "../dist/**/*",
+      "!../dist/downloads/**/*",
+      "../server/src/**/*",
+      "../server/package.json",
+      "package.json"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "../server/node_modules/better-sqlite3/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../server/node_modules",
+        "to": "server-node-modules",
+        "filter": ["**/*"]
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.business",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64", "x64"]
+        }
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

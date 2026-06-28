@@ -11,6 +11,11 @@ export function useGeolocation() {
   const setNavigationUserPosition = useWarehouseStore((s) => s.setNavigationUserPosition);
 
   useEffect(() => {
+    const isLocalhost = ['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+    if (!window.isSecureContext && !isLocalhost) {
+      return;
+    }
+
     if (!('geolocation' in navigator)) {
       console.warn('Geolocation не поддерживается вашим браузером');
       return;
@@ -42,7 +47,9 @@ export function useGeolocation() {
     };
 
     const handleError = (error: GeolocationPositionError) => {
-      console.error('Ошибка геолокации:', error.message);
+      // 1 = PERMISSION_DENIED — штатно, если пользователь не дал доступ
+      if (error.code === 1) return;
+      console.warn('Геолокация:', error.message);
     };
 
     const watchId = navigator.geolocation.watchPosition(handleSuccess, handleError, options);

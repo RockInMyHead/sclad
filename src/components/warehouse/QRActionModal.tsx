@@ -1,5 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
-import { useWarehouseStore, buildItemQrPayload } from '@/store/warehouseStore';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FLOOR_ZONE_LABELS,
+  useWarehouseStore,
+  buildItemQrPayload,
+  buildWarehouseSnapshotFromState,
+} from '@/store/warehouseStore';
+import { useAuthStore } from '@/store/authStore';
 import {
   Dialog,
   DialogContent,
@@ -9,295 +15,589 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { QrCode, ScanLine, Copy, Check, Printer } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { QrCode, Copy, Check, Download, Printer, Save, X, PackageOpen } from 'lucide-react';
 import { toast } from 'sonner';
 import QRCode from 'react-qr-code';
+import { copyText } from '@/lib/clipboard';
+import { downloadQrSvg, printQrSvg, printQrSvgDirect, printQrTemplateFallback } from '@/lib/qrExport';
+import { fetchOneCProducts, getOneCDisplayName, type OneCProduct } from '@/lib/oneC';
+import {
+  getObjectTypeLabel,
+  getSelectedPrintTemplateId,
+  loadPrintTemplates,
+  setSelectedPrintTemplateId,
+  type PrintObjectData,
+  type PrintTemplate,
+} from '@/lib/printTemplates';
+
+const ONE_C_ID_PLACEHOLDER_RE = /^ID\s+из\s+1[СC]$/iu;
+
+function getObjectLocation(
+  objectType: string,
+  object: { id: string; shelfId?: string | null; palletId?: string | null; boxId?: string | null; parentPalletId?: string | null; shelfLevel?: number; groundPosition?: [number, number] | null; position?: unknown },
+  shelves: Array<{ id: string; name: string }>,
+  pallets: Array<{ id: string; name: string; shelfId: string; shelfLevel: number; position: number }>,
+  boxes: Array<{ id: string; name: string; shelfId: string | null; parentPalletId: string | null; shelfLevel: number; position: number; groundPosition?: [number, number] | null }>,
+) {
+  if (objectType === 'shelf') return 'Стеллаж';
+  if (objectType === 'zone') return 'Зона на полу';
+  if (object.groundPosition) return `Пол: ${object.groundPosition[0].toFixed(1)}, ${object.groundPosition[1].toFixed(1)}`;
+  if (objectType === 'pallet') {
+    const shelf = shelves.find((shelfItem) => shelfItem.id === object.shelfId);
+    return `${shelf?.name || 'Стеллаж'}, ярус ${(object.shelfLevel ?? 0) + 1}, слот ${getSlotNumber(object.position)}`;
+  }
+  if (objectType === 'box') {
+    const parentPallet = object.parentPalletId ? pallets.find((pallet) => pallet.id === object.parentPalletId) : null;
+    const shelf = shelves.find((shelfItem) => shelfItem.id === (object.shelfId || parentPallet?.shelfId));
+    if (parentPallet) return `${shelf?.name || 'Стеллаж'}, палета ${parentPallet.name}`;
+    if (object.shelfId) return `${shelf?.name || 'Стеллаж'}, ярус ${(object.shelfLevel ?? 0) + 1}, слот ${getSlotNumber(object.position)}`;
+    return 'Размещение не задано';
+  }
+  if (object.palletId) {
+    const pallet = pallets.find((row) => row.id === object.palletId);
+    const shelf = pallet ? shelves.find((shelfItem) => shelfItem.id === pallet.shelfId) : null;
+    return pallet ? `${shelf?.name || 'Стеллаж'}, палета ${pallet.name}` : 'Палета';
+  }
+  if (object.boxId) {
+    const box = boxes.find((row) => row.id === object.boxId);
+    return box ? `Коробка ${box.name}` : 'Коробка';
+  }
+  if (object.shelfId) {
+    const shelf = shelves.find((shelfItem) => shelfItem.id === object.shelfId);
+    return `${shelf?.name || 'Стеллаж'}, ярус ${(object.shelfLevel ?? 0) + 1}`;
+  }
+  return 'Размещение не задано';
+}
+
+function getSlotNumber(value: unknown) {
+  return (typeof value === 'number' && Number.isFinite(value) ? value : 0) + 1;
+}
 
 export const QRActionModal = () => {
   const selectedItemId = useWarehouseStore((s) => s.selectedItemId);
+  const selectedObjectType = useWarehouseStore((s) => s.selectedObjectType);
+  const itemInfoOpen = useWarehouseStore((s) => s.itemInfoOpen);
   const selectItem = useWarehouseStore((s) => s.selectItem);
   const items = useWarehouseStore((s) => s.items);
+  const boxes = useWarehouseStore((s) => s.boxes);
+  const pallets = useWarehouseStore((s) => s.pallets);
+  const shelves = useWarehouseStore((s) => s.shelves);
+  const floorZones = useWarehouseStore((s) => s.floorZones);
   const updateItemFields = useWarehouseStore((s) => s.updateItemFields);
+  const updateBoxFields = useWarehouseStore((s) => s.updateBoxFields);
+  const updatePalletFields = useWarehouseStore((s) => s.updatePalletFields);
+  const updateShelfFields = useWarehouseStore((s) => s.updateShelfFields);
+  const updateFloorZoneFields = useWarehouseStore((s) => s.updateFloorZoneFields);
+  const token = useAuthStore((s) => s.token);
+  const user = useAuthStore((s) => s.user);
 
-  const selectedItem = items.find((i) => i.id === selectedItemId);
-  const isOpen = !!selectedItemId;
+  const selectedObject =
+    selectedObjectType === 'box'
+      ? boxes.find((b) => b.id === selectedItemId)
+      : selectedObjectType === 'pallet'
+        ? pallets.find((p) => p.id === selectedItemId)
+      : selectedObjectType === 'shelf'
+        ? shelves.find((s) => s.id === selectedItemId)
+      : selectedObjectType === 'zone'
+        ? floorZones.find((z) => z.id === selectedItemId)
+      : items.find((i) => i.id === selectedItemId);
+  const isOpen = itemInfoOpen && !!selectedItemId && !!selectedObject;
+  const selectedIsCoil = selectedObjectType !== 'box' && selectedObject && 'kind' in selectedObject && selectedObject.kind === 'coil';
 
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [oneCProducts, setOneCProducts] = useState<Record<string, OneCProduct>>({});
+  const [printTemplates, setPrintTemplates] = useState<PrintTemplate[]>(() => loadPrintTemplates());
+  const [selectedPrintTemplateId, setSelectedPrintTemplateIdState] = useState(() => getSelectedPrintTemplateId());
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
 
   const qrValue = useMemo(() => {
-    if (!selectedItem) return '';
-    return buildItemQrPayload(selectedItem);
-  }, [selectedItem]);
+    if (!selectedObject) return '';
+    return buildItemQrPayload(selectedObject, user?.companyId);
+  }, [selectedObject, user?.companyId]);
+
+  const handleNameChange = (value: string) => {
+    if (!selectedObject) return;
+    if (selectedObjectType === 'box') {
+      updateBoxFields(selectedObject.id, { name: value });
+    } else if (selectedObjectType === 'pallet') {
+      updatePalletFields(selectedObject.id, { name: value });
+    } else if (selectedObjectType === 'shelf') {
+      updateShelfFields(selectedObject.id, { name: value });
+    } else if (selectedObjectType === 'zone') {
+      updateFloorZoneFields(selectedObject.id, { name: value });
+    } else {
+      updateItemFields(selectedObject.id, { name: value });
+    }
+  };
+
+  const selectedName = selectedObjectType === 'zone'
+    ? selectedObject && 'kind' in selectedObject
+      ? selectedObject.name || `${FLOOR_ZONE_LABELS[selectedObject.kind]} ${selectedObject.id}`
+      : ''
+    : selectedObject && 'name' in selectedObject ? selectedObject.name : '';
+  const inputName = selectedName && ONE_C_ID_PLACEHOLDER_RE.test(selectedName.trim()) ? '' : selectedName;
+  const title =
+    selectedObjectType === 'box'
+      ? 'Коробка и QR'
+      : selectedObjectType === 'pallet'
+        ? 'Палета и QR'
+        : selectedObjectType === 'shelf'
+          ? 'Стеллаж и QR'
+          : selectedObjectType === 'zone'
+            ? 'Зона и QR'
+            : selectedIsCoil
+              ? 'Бублик и QR'
+              : 'Товар и QR';
+
+  const objectContents = useMemo(() => {
+    if (!selectedObject || !selectedObjectType) return [];
+
+    if (selectedObjectType === 'box') {
+      return items
+        .filter((item) => item.boxId === selectedObject.id)
+        .map((item) => ({
+          objectType: 'item' as const,
+          id: item.id,
+          name: getOneCDisplayName(oneCProducts, item.name || item.id, item.name || item.id),
+          meta: `${item.kind === 'coil' ? 'Бублик' : 'Товар'} · ${item.quantity ?? 1} шт. · ${Math.round(item.sizeW * 1000)}x${Math.round(item.sizeD * 1000)}x${Math.round(item.sizeH * 1000)} мм`,
+        }));
+    }
+
+    if (selectedObjectType === 'pallet') {
+      const palletBoxes = boxes
+        .filter((box) => box.parentPalletId === selectedObject.id)
+        .map((box) => ({
+          objectType: 'box' as const,
+          id: box.id,
+          name: box.name || box.id,
+          meta: `Коробка · ${items.filter((item) => item.boxId === box.id).length} тов.`,
+        }));
+      const palletItems = items
+        .filter((item) => item.palletId === selectedObject.id && !item.boxId)
+        .map((item) => ({
+          objectType: 'item' as const,
+          id: item.id,
+          name: getOneCDisplayName(oneCProducts, item.name || item.id, item.name || item.id),
+          meta: `${item.kind === 'coil' ? 'Бублик' : 'Товар'} · ${item.quantity ?? 1} шт.`,
+        }));
+      return [...palletBoxes, ...palletItems];
+    }
+
+    if (selectedObjectType === 'shelf') {
+      const shelfPalletIds = new Set(pallets.filter((pallet) => pallet.shelfId === selectedObject.id).map((pallet) => pallet.id));
+      const shelfBoxIds = new Set(boxes.filter((box) => box.shelfId === selectedObject.id).map((box) => box.id));
+      return [
+        ...pallets
+          .filter((pallet) => shelfPalletIds.has(pallet.id))
+          .map((pallet) => ({
+            objectType: 'pallet' as const,
+            id: pallet.id,
+            name: pallet.name || pallet.id,
+            meta: `Палета · ярус ${pallet.shelfLevel + 1}, слот ${pallet.position + 1}`,
+          })),
+        ...boxes
+          .filter((box) => shelfBoxIds.has(box.id))
+          .map((box) => ({
+            objectType: 'box' as const,
+            id: box.id,
+            name: box.name || box.id,
+            meta: `Коробка · ${items.filter((item) => item.boxId === box.id).length} тов.`,
+          })),
+        ...items
+          .filter((item) => item.shelfId === selectedObject.id || (item.palletId && shelfPalletIds.has(item.palletId)) || (item.boxId && shelfBoxIds.has(item.boxId)))
+          .map((item) => ({
+            objectType: 'item' as const,
+            id: item.id,
+            name: getOneCDisplayName(oneCProducts, item.name || item.id, item.name || item.id),
+            meta: `${item.kind === 'coil' ? 'Бублик' : 'Товар'} · ${item.quantity ?? 1} шт.`,
+          })),
+      ];
+    }
+
+    if (selectedObjectType === 'zone' && 'minX' in selectedObject) {
+      const inZone = (pos?: [number, number] | null) =>
+        !!pos &&
+        pos[0] >= selectedObject.minX &&
+        pos[0] <= selectedObject.maxX &&
+        pos[1] >= selectedObject.minZ &&
+        pos[1] <= selectedObject.maxZ;
+      return [
+        ...boxes
+          .filter((box) => inZone(box.groundPosition))
+          .map((box) => ({
+            objectType: 'box' as const,
+            id: box.id,
+            name: box.name || box.id,
+            meta: `Коробка на полу · ${items.filter((item) => item.boxId === box.id).length} тов.`,
+          })),
+        ...items
+          .filter((item) => !item.palletId && !item.boxId && inZone(item.groundPosition))
+          .map((item) => ({
+            objectType: 'item' as const,
+            id: item.id,
+            name: getOneCDisplayName(oneCProducts, item.name || item.id, item.name || item.id),
+            meta: `${item.kind === 'coil' ? 'Бублик' : 'Товар'} на полу · ${item.quantity ?? 1} шт.`,
+          })),
+      ];
+    }
+
+    return [];
+  }, [boxes, items, oneCProducts, pallets, selectedObject, selectedObjectType]);
+
+  const selectedPrintTemplate = useMemo(
+    () => printTemplates.find((template) => template.id === selectedPrintTemplateId) || printTemplates[0],
+    [printTemplates, selectedPrintTemplateId],
+  );
+
+  const printData = useMemo<PrintObjectData | null>(() => {
+    if (!selectedObject || !selectedObjectType) return null;
+    const now = new Date();
+    const name = selectedName || selectedObject.id;
+    const dimensions =
+      'sizeW' in selectedObject
+        ? `${Math.round(Number(selectedObject.sizeW || 0) * 1000)}x${Math.round(Number(selectedObject.sizeD || 0) * 1000)}x${Math.round(Number(selectedObject.sizeH || 0) * 1000)} мм`
+        : selectedObjectType === 'zone' && 'minX' in selectedObject
+          ? `${Math.round((selectedObject.maxX - selectedObject.minX) * 1000)}x${Math.round((selectedObject.maxZ - selectedObject.minZ) * 1000)} мм`
+          : '';
+    const quantity = 'quantity' in selectedObject ? `${selectedObject.quantity ?? 1} шт.` : objectContents.length ? `${objectContents.length} объектов` : '';
+    const weight = 'weightKg' in selectedObject && Number(selectedObject.weightKg) > 0 ? `${selectedObject.weightKg} кг` : '';
+    return {
+      objectType: getObjectTypeLabel(selectedObjectType),
+      objectId: selectedObject.id,
+      name,
+      qrValue,
+      company: user?.companyName || user?.companyId ? String(user?.companyName || `Компания ${user?.companyId}`) : '',
+      location: getObjectLocation(selectedObjectType, selectedObject, shelves, pallets, boxes),
+      dimensions,
+      quantity,
+      weight,
+      contentsCount: objectContents.length ? `${objectContents.length} объектов` : 'Пусто',
+      printedAt: now.toLocaleString('ru-RU'),
+    };
+  }, [boxes, objectContents.length, pallets, qrValue, selectedName, selectedObject, selectedObjectType, shelves, user?.companyId, user?.companyName]);
+
+  const oneCIds = useMemo(() => {
+    if (!selectedObject || !selectedObjectType) return [];
+    const ids = new Set<string>();
+    const addItemId = (itemIdOrName: string) => {
+      const value = String(itemIdOrName || '').trim();
+      if (value) ids.add(value);
+    };
+    if (selectedObjectType === 'item' && 'name' in selectedObject) addItemId(selectedObject.name || selectedObject.id);
+    if (selectedObjectType === 'box') items.filter((item) => item.boxId === selectedObject.id).forEach((item) => addItemId(item.name || item.id));
+    if (selectedObjectType === 'pallet') items.filter((item) => item.palletId === selectedObject.id || (item.boxId && boxes.some((box) => box.id === item.boxId && box.parentPalletId === selectedObject.id))).forEach((item) => addItemId(item.name || item.id));
+    if (selectedObjectType === 'shelf') {
+      const shelfPalletIds = new Set(pallets.filter((pallet) => pallet.shelfId === selectedObject.id).map((pallet) => pallet.id));
+      const shelfBoxIds = new Set(boxes.filter((box) => box.shelfId === selectedObject.id).map((box) => box.id));
+      items
+        .filter((item) => item.shelfId === selectedObject.id || (item.palletId && shelfPalletIds.has(item.palletId)) || (item.boxId && shelfBoxIds.has(item.boxId)))
+        .forEach((item) => addItemId(item.name || item.id));
+    }
+    if (selectedObjectType === 'zone' && 'minX' in selectedObject) {
+      items
+        .filter((item) => {
+          const pos = item.groundPosition;
+          return !!pos && !item.palletId && !item.boxId && pos[0] >= selectedObject.minX && pos[0] <= selectedObject.maxX && pos[1] >= selectedObject.minZ && pos[1] <= selectedObject.maxZ;
+        })
+        .forEach((item) => addItemId(item.name || item.id));
+    }
+    return Array.from(ids);
+  }, [boxes, items, pallets, selectedObject, selectedObjectType]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchOneCProducts(oneCIds, token)
+      .then((products) => {
+        if (!cancelled) setOneCProducts(products);
+      })
+      .catch(() => {
+        if (!cancelled) setOneCProducts({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [oneCIds, token]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const templates = loadPrintTemplates();
+    setPrintTemplates(templates);
+    const stored = getSelectedPrintTemplateId();
+    setSelectedPrintTemplateIdState(templates.some((template) => template.id === stored) ? stored : templates[0]?.id || '');
+  }, [isOpen]);
 
   const handleClose = () => {
     selectItem(null);
     setCopied(false);
   };
 
-  const handleScan = () => {
-    toast.info('Сканер QR: подключите камеру или используйте внешний сканер (в разработке).');
-  };
-
   const copyPayload = async () => {
     if (!qrValue) return;
-    try {
-      await navigator.clipboard.writeText(qrValue);
+    const ok = await copyText(qrValue);
+    if (ok) {
       setCopied(true);
-      toast.success('Данные товара скопированы');
+      toast.success('ID из 1С скопирован');
       setTimeout(() => setCopied(false), 2000);
-    } catch {
+    } else {
       toast.error('Не удалось скопировать');
     }
   };
 
-  const printQr = () => {
-    const qrMarkup = qrContainerRef.current?.innerHTML;
-    if (!qrMarkup || !selectedItem) {
-      toast.error('QR-код не готов к печати');
+  const printPayload = async () => {
+    if (selectedPrintTemplate?.id) setSelectedPrintTemplateId(selectedPrintTemplate.id);
+    const ok = await printQrSvgDirect(qrContainerRef.current, selectedName || 'QR', qrValue, token, printData || undefined, selectedPrintTemplate);
+    if (!ok && printData) await printQrTemplateFallback(qrContainerRef.current, selectedName || 'QR', qrValue, printData, selectedPrintTemplate);
+    else if (!ok) printQrSvg(qrContainerRef.current, selectedName || 'QR', qrValue);
+  };
+
+  const saveWarehouseStateNow = async () => {
+    if (!selectedObject) return;
+    const currentId = inputName.trim();
+    if (!currentId) {
+      toast.error('Введите ID из 1С');
       return;
     }
 
-    const printWindow = window.open('', '_blank', 'width=720,height=900');
-    if (!printWindow) {
-      toast.error('Разрешите всплывающие окна для печати');
-      return;
+    setSaving(true);
+    try {
+      if (token) {
+        const s = useWarehouseStore.getState();
+        const body = buildWarehouseSnapshotFromState({
+          shelves: s.shelves,
+          pallets: s.pallets,
+          boxes: s.boxes,
+          items: s.items,
+          layerAddTargetByPallet: s.layerAddTargetByPallet,
+          pendingItemDims: s.pendingItemDims,
+          floorZones: s.floorZones,
+          floorPlan: s.floorPlan,
+          rooms: s.rooms,
+          activeRoomId: s.activeRoomId,
+          activeFloorIndex: s.activeFloorIndex,
+          sceneObjects: s.sceneObjects,
+          gpsHome: s.gpsHome,
+        });
+        const res = await fetch('/api/warehouse/state', {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
+      toast.success('Товар сохранён. Его можно найти по ID из 1С');
+      handleClose();
+    } catch {
+      toast.error('Не удалось сохранить товар');
+    } finally {
+      setSaving(false);
     }
-
-    const safeName = selectedItem.name || 'Товар';
-    const safeDescription = selectedItem.description || 'Без описания';
-    const safeJson = qrValue || '{}';
-
-    printWindow.document.write(`
-      <!doctype html>
-      <html lang="ru">
-        <head>
-          <meta charset="utf-8" />
-          <title>Печать QR</title>
-          <style>
-            body {
-              margin: 0;
-              padding: 24px;
-              font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-              color: #111827;
-            }
-            .sheet {
-              max-width: 420px;
-              margin: 0 auto;
-              border: 1px solid #e5e7eb;
-              border-radius: 12px;
-              padding: 20px;
-            }
-            .title {
-              font-size: 20px;
-              margin: 0 0 8px;
-            }
-            .desc {
-              font-size: 13px;
-              color: #4b5563;
-              margin: 0 0 16px;
-            }
-            .qr-wrap {
-              display: flex;
-              justify-content: center;
-              margin-bottom: 16px;
-            }
-            .json {
-              font-size: 11px;
-              white-space: pre-wrap;
-              word-break: break-word;
-              color: #374151;
-            }
-            @media print {
-              body {
-                padding: 0;
-              }
-              .sheet {
-                border: none;
-                border-radius: 0;
-                max-width: none;
-                margin: 0;
-              }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="sheet">
-            <h1 class="title">${safeName}</h1>
-            <p class="desc">${safeDescription}</p>
-            <div class="qr-wrap">${qrMarkup}</div>
-            <div class="json">${safeJson}</div>
-          </div>
-        </body>
-      </html>
-    `);
-    printWindow.document.close();
-    printWindow.focus();
-    printWindow.print();
-    printWindow.close();
   };
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent className="sm:max-w-md bg-card/95 backdrop-blur-lg border-primary/20 max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="font-mono text-xl flex items-center gap-2">
-            <QrCode className="w-5 h-5 text-primary" />
-            Товар и QR
+      <DialogContent className="h-[100dvh] w-screen max-w-none overflow-y-auto overflow-x-hidden rounded-none border-0 bg-[linear-gradient(180deg,#f8fafc_0%,#edf2f8_100%)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] text-slate-900 shadow-[0_24px_80px_rgba(15,23,42,0.18)] sm:h-auto sm:w-[min(94vw,34rem)] sm:rounded-2xl sm:border sm:border-white/70 sm:bg-white/95 sm:p-5 sm:backdrop-blur-md sm:max-h-[90vh]">
+        <DialogHeader className="space-y-2 pr-8">
+          <DialogTitle className="flex items-center gap-2 font-['Inter'] text-base font-extrabold tracking-[-0.01em] text-slate-950">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-white">
+              <QrCode className="h-4 w-4" />
+            </span>
+            {title}
           </DialogTitle>
-          <DialogDescription className="text-muted-foreground">
-            Название, описание и габариты (мм) попадут в QR-код как JSON для учётных систем.
+          <DialogDescription className="font-['Inter'] text-xs leading-relaxed text-slate-500">
+            ID из 1С сохраняется в объекте склада. QR открывает мобильную карточку этого объекта.
           </DialogDescription>
         </DialogHeader>
 
-        {selectedItem && (
-          <Tabs defaultValue="qr" className="w-full">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="qr" className="font-mono text-xs">
-                QR и описание
-              </TabsTrigger>
-              <TabsTrigger value="scan" className="font-mono text-xs">
-                Сканер
-              </TabsTrigger>
-            </TabsList>
+        {selectedObject && (
+          <div className="space-y-4 pt-1">
+            <div className="space-y-2">
+              <Label htmlFor="item-one-c-id" className="font-['Inter'] text-xs font-semibold text-slate-700">
+                ID из 1С
+              </Label>
+              <Input
+                id="item-one-c-id"
+                value={inputName}
+                onChange={(e) => handleNameChange(e.target.value)}
+                className="h-11 rounded-xl border-slate-200 bg-white font-mono text-sm shadow-sm"
+                placeholder="Например: 00-00012345"
+                autoFocus
+              />
+            </div>
 
-            <TabsContent value="qr" className="mt-4 space-y-4">
+            {selectedObjectType !== 'box' && 'sizeW' in selectedObject && (
               <div className="space-y-2">
-                <Label htmlFor="item-name" className="text-xs font-mono">
-                  Название
-                </Label>
-                <Input
-                  id="item-name"
-                  value={selectedItem.name}
-                  onChange={(e) => updateItemFields(selectedItem.id, { name: e.target.value })}
-                  className="font-mono text-sm"
-                  placeholder="Например: Гайка М12"
-                />
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    [selectedIsCoil ? 'Диам., мм' : 'Шир., мм', 'sizeW'],
+                    [selectedIsCoil ? 'Длина, мм' : 'Глуб., мм', 'sizeD'],
+                    [selectedIsCoil ? 'Выс., мм' : 'Выс., мм', 'sizeH'],
+                  ].map(([label, key]) => (
+                    <div key={key} className="space-y-2">
+                      <Label className="font-['Inter'] text-[11px] font-semibold text-slate-600">{label}</Label>
+                      <Input
+                        type="number"
+                        min={50}
+                        value={Math.round(Number(selectedObject[key as 'sizeW' | 'sizeD' | 'sizeH']) * 1000)}
+                        onChange={(e) =>
+                          updateItemFields(selectedObject.id, {
+                            [key]: Math.max(50, Number(e.target.value) || 50) / 1000,
+                          })
+                        }
+                        className="h-10 rounded-xl border-slate-200 bg-white font-mono text-xs shadow-sm"
+                      />
+                    </div>
+                  ))}
+                </div>
+                {selectedIsCoil && (
+                  <p className="rounded-xl bg-slate-50 px-3 py-2 font-['Inter'] text-[11px] leading-relaxed text-slate-500">
+                    Штабель: на 2 нижних бублика ставится 1 сверху, на 3 нижних - 2 сверху, дальше по той же схеме.
+                  </p>
+                )}
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="item-desc" className="text-xs font-mono">
-                  Описание
-                </Label>
-                <Textarea
-                  id="item-desc"
-                  value={selectedItem.description}
-                  onChange={(e) => updateItemFields(selectedItem.id, { description: e.target.value })}
-                  className="font-mono text-sm min-h-[88px] resize-y"
-                  placeholder="Артикул, партия, условия хранения…"
-                />
-              </div>
+            )}
 
-              <div className="grid grid-cols-3 gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="item-w" className="text-xs font-mono">
-                    Шир., мм
-                  </Label>
-                  <Input
-                    id="item-w"
-                    type="number"
-                    min={50}
-                    step={10}
-                    value={Math.round(selectedItem.sizeW * 1000)}
-                    onChange={(e) =>
-                      updateItemFields(selectedItem.id, {
-                        sizeW: (parseInt(e.target.value, 10) || 50) / 1000,
-                      })
-                    }
-                    className="font-mono text-sm"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="item-d" className="text-xs font-mono">
-                    Глуб., мм
-                  </Label>
-                  <Input
-                    id="item-d"
-                    type="number"
-                    min={50}
-                    step={10}
-                    value={Math.round(selectedItem.sizeD * 1000)}
-                    onChange={(e) =>
-                      updateItemFields(selectedItem.id, {
-                        sizeD: (parseInt(e.target.value, 10) || 50) / 1000,
-                      })
-                    }
-                    className="font-mono text-sm"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="item-h" className="text-xs font-mono">
-                    Выс., мм
-                  </Label>
-                  <Input
-                    id="item-h"
-                    type="number"
-                    min={50}
-                    step={10}
-                    value={Math.round(selectedItem.sizeH * 1000)}
-                    onChange={(e) =>
-                      updateItemFields(selectedItem.id, {
-                        sizeH: (parseInt(e.target.value, 10) || 50) / 1000,
-                      })
-                    }
-                    className="font-mono text-sm"
-                  />
-                </div>
+            <div className="space-y-3 rounded-2xl border border-white/70 bg-white/85 p-3 shadow-[0_14px_36px_rgba(15,23,42,0.06)] sm:p-4">
+              <div className="flex items-center gap-2 font-['Inter'] text-xs font-semibold text-slate-600">
+                <QrCode className="h-4 w-4 text-sky-700" />
+                QR-код
               </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="item-weight" className="text-xs font-mono">
-                  Вес, кг (для расчёта нагрузки)
-                </Label>
-                <Input
-                  id="item-weight"
-                  type="number"
-                  min={0}
-                  step={0.1}
-                  value={selectedItem.weightKg ?? 0}
-                  onChange={(e) =>
-                    updateItemFields(selectedItem.id, {
-                      weightKg: parseFloat(e.target.value) || 0,
-                    })
-                  }
-                  className="font-mono text-sm"
-                  placeholder="Например: 12.5"
-                />
-              </div>
-
-              <div className="flex flex-col items-center gap-3 rounded-lg border border-border bg-background/80 p-4">
-                <p className="text-[10px] text-muted-foreground font-mono text-center break-all max-w-full">
-                  Содержимое QR
-                </p>
-                <div ref={qrContainerRef} className="rounded-lg bg-white p-3 shadow-inner inline-block">
-                  <QRCode value={qrValue || '{}'} size={200} level="M" />
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="flex justify-center sm:shrink-0">
+                  <div ref={qrContainerRef} className="inline-block rounded-2xl bg-white p-3 shadow-inner ring-1 ring-slate-200">
+                    <QRCode value={qrValue || ' '} size={156} level="M" />
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Button type="button" variant="outline" size="sm" className="font-mono gap-2" onClick={copyPayload}>
-                    {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    {copied ? 'Скопировано' : 'Копировать JSON'}
+                <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 min-[390px]:grid-cols-3 sm:grid-cols-1">
+                  <div className="min-[390px]:col-span-3 sm:col-span-1">
+                    <Select
+                      value={selectedPrintTemplate?.id || ''}
+                      onValueChange={(value) => {
+                        setSelectedPrintTemplateIdState(value);
+                        setSelectedPrintTemplateId(value);
+                      }}
+                    >
+                      <SelectTrigger className="h-10 rounded-xl border-slate-200 bg-white font-['Inter'] text-[11px] font-semibold text-slate-700 shadow-sm">
+                        <SelectValue placeholder="Шаблон печати" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {printTemplates.map((template) => (
+                          <SelectItem key={template.id} value={template.id}>
+                            {template.name} · {template.paperWidthMm}x{template.paperHeightMm} мм
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-10 min-w-0 rounded-xl border-slate-200 bg-white px-2 font-['Inter'] text-[11px] font-semibold text-slate-700 shadow-sm"
+                    onClick={copyPayload}
+                  >
+                    {copied ? <Check className="mr-1 h-4 w-4 shrink-0" /> : <Copy className="mr-1 h-4 w-4 shrink-0" />}
+                    <span className="truncate">{copied ? 'Готово' : 'Копия'}</span>
                   </Button>
-                  <Button type="button" variant="outline" size="sm" className="font-mono gap-2" onClick={printQr}>
-                    <Printer className="w-4 h-4" />
-                    Печать
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-10 min-w-0 rounded-xl border-slate-200 bg-white px-2 font-['Inter'] text-[11px] font-semibold text-slate-700 shadow-sm"
+                    onClick={() => downloadQrSvg(qrContainerRef.current, qrValue || 'qr-code')}
+                  >
+                    <Download className="mr-1 h-4 w-4 shrink-0" />
+                    <span className="truncate">Скачать</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-10 min-w-0 rounded-xl border-slate-200 bg-white px-2 font-['Inter'] text-[11px] font-semibold text-slate-700 shadow-sm"
+                    onClick={printPayload}
+                  >
+                    <Printer className="mr-1 h-4 w-4 shrink-0" />
+                    <span className="truncate">Печать</span>
                   </Button>
                 </div>
               </div>
-            </TabsContent>
+              <p className="max-h-14 overflow-y-auto break-all rounded-xl bg-slate-50 px-3 py-2 font-mono text-[10px] leading-relaxed text-slate-500">
+                {qrValue || 'Введите ID из 1С'}
+              </p>
+            </div>
 
-            <TabsContent value="scan" className="mt-4">
+            {selectedObjectType !== 'item' && (
+              <div className="space-y-3 rounded-2xl border border-white/70 bg-white/85 p-3 shadow-[0_14px_36px_rgba(15,23,42,0.06)] sm:p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-['Inter'] text-xs font-semibold text-slate-700">
+                    <PackageOpen className="h-4 w-4 text-sky-700" />
+                    Что внутри
+                  </div>
+                  <span className="rounded-full bg-slate-100 px-2 py-1 font-mono text-[10px] font-semibold text-slate-500">
+                    {objectContents.length}
+                  </span>
+                </div>
+                {objectContents.length > 0 ? (
+                  <div className="max-h-44 space-y-2 overflow-y-auto pr-1">
+                    {objectContents.map((content) => (
+                      <div key={`${content.objectType}-${content.id}`} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-['Inter'] text-xs font-bold text-slate-900">{content.name}</div>
+                          <div className="mt-0.5 truncate font-['Inter'] text-[10px] text-slate-500">{content.meta}</div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className="h-9 w-9 shrink-0 rounded-xl border-slate-200 bg-white text-slate-600 shadow-sm hover:text-slate-950"
+                          onClick={() => selectItem(content.id, content.objectType)}
+                          title="Открыть QR-код"
+                        >
+                          <QrCode className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center font-['Inter'] text-xs text-slate-500">
+                    Внутри пока ничего нет
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 min-[390px]:grid-cols-2">
               <Button
+                type="button"
                 variant="outline"
-                className="w-full h-28 flex flex-col gap-2 border-primary/20 hover:border-primary/50 hover:bg-primary/5"
-                onClick={handleScan}
+                onClick={handleClose}
+                className="h-11 w-full rounded-xl border-slate-200 bg-white font-['Inter'] text-xs font-semibold text-slate-700 shadow-sm"
               >
-                <ScanLine className="w-10 h-10 text-primary" />
-                <span className="text-xs font-mono uppercase tracking-wider">Сканер QR</span>
+                <X className="mr-1.5 h-4 w-4" />
+                Закрыть
               </Button>
-            </TabsContent>
-          </Tabs>
+              <Button
+                type="button"
+                onClick={saveWarehouseStateNow}
+                disabled={saving}
+                className="h-11 w-full rounded-xl bg-slate-950 font-['Inter'] text-xs font-bold text-white shadow-sm hover:bg-slate-800"
+              >
+                <Save className="mr-1.5 h-4 w-4" />
+                {saving ? 'Сохранение...' : 'Сохранить'}
+              </Button>
+            </div>
+            </div>
         )}
       </DialogContent>
     </Dialog>

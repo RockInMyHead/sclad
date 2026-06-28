@@ -145,7 +145,7 @@ function WorkerMesh({ worker }: { worker: VWorker }) {
         <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <ringGeometry args={[0.35, 0.45, 24]} />
           <meshBasicMaterial
-            color={isSelected ? '#DC9F85' : '#B6A596'}
+            color={isSelected ? '#0f172a' : '#94a3b8'}
             transparent
             opacity={0.7}
           />
@@ -161,21 +161,21 @@ function WorkerMesh({ worker }: { worker: VWorker }) {
         <Html position={[0, 2.25, 0]} center distanceFactor={7} style={{ pointerEvents: 'none', width: 220 }}>
           <div
             style={{
-              background: 'linear-gradient(145deg, rgba(24,24,28,0.92), rgba(35,28,22,0.88))',
-              border: '1px dashed rgba(102, 71, 59, 0.85)',
+              background: 'rgba(255,255,255,0.92)',
+              border: '1px dashed rgba(148, 163, 184, 0.7)',
               borderRadius: 8,
               padding: '6px 10px',
               fontFamily: "'General Sans', sans-serif",
               fontSize: 10,
               fontStyle: 'italic',
-              color: '#d4c4b0',
+              color: '#334155',
               lineHeight: 1.35,
               textAlign: 'center',
               boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
               maxWidth: 220,
             }}
           >
-            <span style={{ opacity: 0.75, fontSize: 9, letterSpacing: '0.12em', textTransform: 'uppercase', display: 'block', marginBottom: 3 }}>
+            <span style={{ opacity: 0.7, fontSize: 9, letterSpacing: '0.12em', textTransform: 'uppercase', display: 'block', marginBottom: 3 }}>
               {worker.paperclipLiveThought ? 'Paperclip · run' : 'мысль'}
             </span>
             {worker.thoughtLine}
@@ -193,27 +193,27 @@ function WorkerMesh({ worker }: { worker: VWorker }) {
         >
           <div
             style={{
-              background: '#181818ee',
-              border: '1px solid #66473B',
+              background: 'rgba(255,255,255,0.92)',
+              border: '1px solid rgba(226,232,240,0.9)',
               borderRadius: 4,
               padding: '4px 10px',
               whiteSpace: 'nowrap',
               fontFamily: "'General Sans', sans-serif",
               fontSize: 11,
-              color: '#EBDCC4',
+              color: '#0f172a',
               textAlign: 'center',
               lineHeight: 1.4,
             }}
           >
             <div style={{ fontWeight: 600, letterSpacing: '0.04em' }}>{worker.name}</div>
-            <div style={{ fontSize: 9, color: '#B6A596', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+            <div style={{ fontSize: 9, color: '#64748b', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
               {ROLE_LABELS[worker.role]}
             </div>
             <div
               style={{
                 marginTop: 2,
                 fontSize: 9,
-                color: worker.status === 'working' ? '#22c55e' : worker.status === 'moving' ? '#eab308' : '#B6A596',
+                color: worker.status === 'working' ? '#16a34a' : worker.status === 'moving' ? '#d97706' : '#64748b',
               }}
             >
               {STATUS_LABELS[worker.status] || worker.status}

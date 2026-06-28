@@ -1,319 +1,370 @@
-import { useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { toast } from 'sonner';
-import { NoiseOverlay } from '@/components/editorial/NoiseOverlay';
+import {
+  Apple,
+  ArrowRight,
+  Boxes,
+  ClipboardCheck,
+  Download,
+  LockKeyhole,
+  MapPinned,
+  Monitor,
+  QrCode,
+  Route,
+  ScanLine,
+  ShieldCheck,
+  Warehouse,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
-import { useWarehouseStore } from '@/store/warehouseStore';
 
-const BG = '#181818';
-const TEXT = '#EBDCC4';
-const ACCENT = '#DC9F85';
-const BORDER = '#66473B';
-const DIVIDER = '#35211A';
+const capabilities = [
+  {
+    icon: MapPinned,
+    title: 'Карта склада',
+    text: 'Пол, зоны хранения, проходы и стеллажи видны как единая рабочая схема.',
+  },
+  {
+    icon: QrCode,
+    title: 'Данные о товаре',
+    text: 'Каждый товар или палета получает код, который можно найти, скачать и распечатать.',
+  },
+  {
+    icon: Route,
+    title: 'Маршруты',
+    text: 'Сотрудник выбирает точку старта, а система ведет к товару с учетом зон и стеллажей.',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Роли доступа',
+    text: 'Директор управляет сотрудниками, правами и складом своей компании отдельно от других.',
+  },
+];
 
-const FEATURES = [
-  {
-    id: '01',
-    title: '3D-сцена',
-    text: 'Стеллажи, ярусы, палеты и товары — планировка и обзор в одной интерактивной сцене.',
-  },
-  {
-    id: '02',
-    title: 'Синхронизация',
-    text: 'Состояние склада сохраняется на сервере и восстанавливается при следующем входе.',
-  },
-  {
-    id: '03',
-    title: 'Зоны и маршруты',
-    text: 'Разметка зон пола и маршруты с обходом стеллажей — наглядная логистика внутри зала.',
-  },
-  {
-    id: '04',
-    title: 'ИИ-ассистент',
-    text: 'Запросы по нагрузке, остаткам и местоположению — ответы с учётом контекста склада.',
-  },
-  {
-    id: '05',
-    title: 'Поиск и учёт',
-    text: 'Поиск товаров по складу, роли пользователей и личный кабинет с безопасным входом.',
-  },
-  {
-    id: '06',
-    title: 'Панель директора',
-    text: 'Компании и сотрудники — управление доступом для руководителей из интерфейса.',
-  },
-] as const;
+const workflow = [
+  'Создать склад, разметить зоны и расширить пол под реальную планировку.',
+  'Разместить стеллажи, палеты или одиночные товары на полу.',
+  'Выдать QR и ID из 1С, чтобы товар находился через поиск и сканер.',
+  'Отслеживать действия сотрудников, состояние склада и рекомендации ИИ.',
+];
 
-function WaitlistBadge() {
-  const pathId = useId().replace(/:/g, '');
+function ShelfPreview({ index }: { index: number }) {
   return (
-    <div
-      className="pointer-events-none fixed bottom-6 right-6 z-50 md:bottom-10 md:right-10"
-      aria-hidden
-    >
-      <div
-        className="flex h-16 w-16 items-center justify-center rounded-full border"
-        style={{ borderColor: DIVIDER }}
-      >
-        <svg className="h-[52px] w-[52px] animate-spin-slow" viewBox="0 0 100 100">
-          <defs>
-            <path
-              id={pathId}
-              d="M 50,50 m -38,0 a 38,38 0 1,1 76,0 a 38,38 0 1,1 -76,0"
-              fill="none"
-            />
-          </defs>
-          <text
-            fill={DIVIDER}
-            fontFamily="'General Sans', system-ui, sans-serif"
-            fontSize="11"
-            fontWeight="700"
-            letterSpacing="0.08em"
-          >
-            <textPath href={`#${pathId}`} startOffset="0%">
-              WAITING LIST • WAITING LIST •
-            </textPath>
-          </text>
-        </svg>
+    <div className="relative h-16 rounded-md border border-[#263241] bg-[#eef3f7] shadow-[0_10px_22px_rgba(15,23,42,0.12)]">
+      <div className="absolute inset-x-2 top-3 h-2 rounded-full bg-[#263241]" />
+      <div className="absolute inset-x-2 top-8 h-2 rounded-full bg-[#263241]" />
+      <div className="absolute bottom-2 left-3 right-3 flex justify-between">
+        <span className="h-2 w-2 rounded-full bg-[#cf7a29]" />
+        <span className="h-2 w-2 rounded-full bg-[#cf7a29]" />
+        <span className="h-2 w-2 rounded-full bg-[#cf7a29]" />
       </div>
+      <span className="absolute -top-2 right-2 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#263241] shadow-sm">
+        {index}
+      </span>
     </div>
   );
 }
 
-function LayeredHeadline() {
-  const outlineStyle: CSSProperties = {
-    WebkitTextStroke: `1px ${BORDER}`,
-    color: 'transparent',
-  };
-
+function WarehousePreview() {
   return (
-    <div className="relative w-full select-none">
-      <div
-        className="pointer-events-none absolute left-0 top-0 flex w-full flex-col font-['Clash_Grotesk'] text-[16vw] font-bold uppercase leading-[0.85] tracking-tight md:flex-row md:gap-[0.06em] md:text-[11.5vw]"
-        style={{ transform: 'translate(4px, 4px)' }}
-        aria-hidden
-      >
-        <span className="md:inline" style={outlineStyle}>
-          SMART
-        </span>
-        <span className="md:inline" style={outlineStyle}>
-          SPACE
-        </span>
-      </div>
-      <div className="relative flex w-full flex-col font-['Clash_Grotesk'] text-[16vw] font-bold uppercase leading-[0.85] tracking-tight text-[#EBDCC4] md:flex-row md:gap-[0.06em] md:text-[11.5vw]">
-        <span className="md:inline">SMART</span>
-        <span className="md:inline">SPACE</span>
-      </div>
-    </div>
-  );
-}
-
-const Home = () => {
-  const navigate = useNavigate();
-  const [email, setEmail] = useState('');
-  const hydrate = useAuthStore((s) => s.hydrate);
-  const user = useAuthStore((s) => s.user);
-  const ready = useAuthStore((s) => s.ready);
-  const logout = useAuthStore((s) => s.logout);
-  const resetWarehouse = useWarehouseStore((s) => s.resetWarehouse);
-
-  useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
-
-  const handleLogout = () => {
-    resetWarehouse();
-    logout();
-    navigate('/', { replace: true });
-  };
-
-  const onSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = email.trim();
-    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      toast.error('Укажите корректный email');
-      return;
-    }
-    toast.success('Вы в списке ожидания');
-    setEmail('');
-  };
-
-  return (
-    <div
-      className="relative min-h-screen overflow-x-hidden font-['General_Sans'] font-light text-[#EBDCC4] antialiased"
-      style={{ backgroundColor: BG, color: TEXT }}
-    >
-      <NoiseOverlay />
-
-      <nav className="absolute left-0 right-0 top-0 z-40 flex items-center gap-4 px-5 py-7 md:gap-8 md:px-10 md:py-9">
-        <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.35em] text-[#B6A596] md:text-xs">
-          SD—PROTOCOL 01
-        </span>
-        <div className="h-px min-w-0 flex-1 bg-[#35211A]" aria-hidden />
-        <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.2em] text-[#35211A] md:text-[11px]">
-          INVITE ONLY
-        </span>
-      </nav>
-
-      <main className="relative z-10 px-5 pb-28 pt-28 md:px-10 md:pb-32 md:pt-36">
-        <section className="mx-auto max-w-[100vw]">
-          <div className="mb-6 flex items-center gap-4 md:mb-10">
-            <div className="h-px w-6 bg-[#DC9F85]" aria-hidden />
-            <span className="text-[10px] font-medium uppercase tracking-[0.3em] text-[#B6A596] md:text-xs">
-              Ранний доступ
-            </span>
+    <div className="relative overflow-hidden rounded-[28px] border border-[#d8dde3] bg-[#f7f8f7] p-4 shadow-[0_28px_80px_rgba(17,24,39,0.14)]">
+      <div className="flex items-center justify-between rounded-2xl border border-[#e4e8ed] bg-white px-4 py-3">
+        <div className="flex items-center gap-3">
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-[#101828] text-white">
+            <Warehouse size={18} />
           </div>
-
-          <LayeredHeadline />
-        </section>
-
-        <div className="mx-auto mt-14 h-px max-w-6xl bg-[#35211A] md:mt-20" aria-hidden />
-
-        <section className="mx-auto mt-14 max-w-6xl md:mt-20" aria-labelledby="features-heading">
-          <div className="mb-6 flex items-center gap-4 md:mb-10">
-            <div className="h-px w-6 bg-[#DC9F85]" aria-hidden />
-            <span className="text-[10px] font-medium uppercase tracking-[0.3em] text-[#B6A596] md:text-xs">
-              Функционал
-            </span>
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#6d7a8a]">Склад 01</p>
+            <p className="text-sm font-bold text-[#101828]">Рабочая карта</p>
           </div>
-          <h2
-            id="features-heading"
-            className="font-['Clash_Grotesk'] text-2xl font-bold uppercase leading-[0.95] tracking-tight text-[#EBDCC4] md:text-3xl"
-          >
-            Возможности платформы
-          </h2>
-          <p className="mt-4 max-w-2xl text-sm font-light leading-relaxed text-[#B6A596] md:text-base">
-            Инструменты для тех, кто держит склад под контролем: от визуальной модели до данных и командной работы.
-          </p>
+        </div>
+        <div className="hidden rounded-full bg-[#e7f4ee] px-3 py-1 text-xs font-bold text-[#177245] sm:block">
+          Online
+        </div>
+      </div>
 
-          <div className="mt-10 grid grid-cols-1 gap-0 overflow-hidden rounded-[4px] border border-[#66473B] md:grid-cols-2">
-            {FEATURES.map((item, i) => (
-              <article
-                key={item.id}
-                className={`border-[#66473B] p-6 md:p-8 ${i < 5 ? 'border-b' : ''} ${
-                  i >= 4 ? 'md:border-b-0' : ''
-                } ${i < 4 ? 'md:border-b' : ''} ${i % 2 === 0 ? 'md:border-r' : ''}`}
-              >
-                <span className="font-['Clash_Grotesk'] text-[11px] font-bold tabular-nums tracking-[0.2em] text-[#DC9F85]">
-                  {item.id}
-                </span>
-                <h3 className="mt-3 font-['Clash_Grotesk'] text-[15px] font-bold uppercase leading-tight tracking-[0.06em] text-[#EBDCC4] md:text-base">
-                  {item.title}
-                </h3>
-                <p className="mt-3 text-sm font-light leading-relaxed text-[#B6A596]">{item.text}</p>
-              </article>
+      <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_170px]">
+        <div className="relative min-h-[350px] overflow-hidden rounded-2xl border border-[#dfe5eb] bg-[#d8dce2]">
+          <div className="absolute inset-0 bg-[linear-gradient(rgba(71,85,105,0.08)_1px,transparent_1px),linear-gradient(90deg,rgba(71,85,105,0.08)_1px,transparent_1px)] bg-[size:40px_40px]" />
+          <div className="absolute left-[9%] top-[10%] h-[78%] w-[34%] -skew-x-6 rounded-sm border border-[#6aa3df] bg-[#79a9e9]/45" />
+          <div className="absolute left-[46%] top-[10%] h-[78%] w-[18%] -skew-x-6 rounded-sm border border-[#74c889] bg-[#82cfa0]/45" />
+          <div className="absolute left-[65%] top-[10%] h-[78%] w-[26%] -skew-x-6 rounded-sm border border-[#6aa3df] bg-[#79a9e9]/45" />
+
+          <div className="absolute left-[13%] top-[14%] grid w-[72%] grid-cols-4 gap-3">
+            {[1, 2, 3, 4].map((item) => (
+              <ShelfPreview key={item} index={item} />
             ))}
           </div>
-        </section>
 
-        <div className="mx-auto mt-16 h-px max-w-6xl bg-[#35211A] md:mt-24" aria-hidden />
+          <div className="absolute bottom-6 left-6 flex items-center gap-2 rounded-full bg-white px-3 py-2 text-xs font-bold text-[#101828] shadow-[0_12px_28px_rgba(15,23,42,0.18)]">
+            <ScanLine size={14} />
+            00-00110 найден
+          </div>
 
-        <section className="mx-auto mt-12 grid max-w-6xl grid-cols-1 gap-12 md:mt-16 md:grid-cols-12 md:gap-10">
-          <div className="md:col-span-5">
-            <p className="text-lg font-light leading-relaxed text-[#EBDCC4] md:text-xl">
-              Доступ к платформе по приглашению. Мы не масштабируемся вширь — углубляем опыт для тех,
-              кто ведёт склад как единую систему: план, зоны, нагрузка и ясность в каждой детали.
-            </p>
-            <div className="mt-8 flex items-center gap-3">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-[#DC9F85]" aria-hidden />
-              <span className="text-xs font-medium uppercase tracking-[0.12em] text-[#B6A596]">
-                Batch 003 Filling
-              </span>
+          <div className="absolute right-6 top-[45%] rounded-2xl bg-white px-4 py-3 text-sm font-bold text-[#101828] shadow-[0_12px_28px_rgba(15,23,42,0.18)]">
+            Проход
+          </div>
+        </div>
+
+        <div className="grid gap-3">
+          {[
+            ['Стеллажи', '8'],
+            ['Товары', '214'],
+            ['Свободно', '37%'],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-2xl border border-[#e4e8ed] bg-white p-4">
+              <p className="text-xs font-semibold text-[#6d7a8a]">{label}</p>
+              <p className="mt-1 text-2xl font-black tracking-[-0.03em] text-[#101828]">{value}</p>
             </div>
+          ))}
+          <div className="rounded-2xl bg-[#101828] p-4 text-white">
+            <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#b8c2cf]">
+              <ClipboardCheck size={15} />
+              Оценка ИИ
+            </div>
+            <p className="text-sm leading-6 text-[#edf2f7]">
+              Перенести быстрые позиции ближе к проходу и освободить правую зону.
+            </p>
           </div>
-
-          <div className="md:col-span-6 md:col-start-7">
-            <form onSubmit={onSubmit} className="space-y-3">
-              <div className="flex flex-col overflow-hidden rounded-[4px] border border-[#66473B] sm:flex-row">
-                <input
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  placeholder="email@company.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="min-h-[48px] flex-1 border-0 border-b border-[#66473B] bg-transparent px-4 py-3 text-sm font-normal text-[#EBDCC4] outline-none placeholder:text-[#66473B] sm:border-b-0 sm:border-r sm:border-[#66473B]"
-                />
-                <button
-                  type="submit"
-                  className="min-h-[48px] shrink-0 border-0 px-6 py-3 text-xs font-bold uppercase tracking-[0.15em]"
-                  style={{ backgroundColor: ACCENT, color: BG }}
-                >
-                  В список
-                </button>
-              </div>
-              <p className="text-[11px] font-normal leading-tight text-[#35211A]">
-                Zero spam. Pure utility.
-              </p>
-            </form>
-
-            <nav
-              className="mt-10 border-t border-[#35211A] pt-8"
-              aria-label={ready && user ? 'Приложение и выход' : 'Вход и приложение'}
-            >
-              <div className="mb-4 flex items-center gap-3">
-                <div className="h-px w-4 bg-[#DC9F85]" aria-hidden />
-                <span className="font-['General_Sans'] text-[10px] font-medium uppercase tracking-[0.32em] text-[#35211A] md:text-[11px]">
-                  {ready && user ? 'Сессия' : 'Доступ'}
-                </span>
-              </div>
-              {ready && user ? (
-                <div className="grid grid-cols-1 overflow-hidden rounded-[4px] border border-[#66473B] sm:grid-cols-3">
-                  <Link
-                    to="/app"
-                    className="group relative flex min-h-[56px] items-center justify-center border-b border-[#66473B] bg-[#181818] px-4 py-3 text-center font-['Clash_Grotesk'] text-[11px] font-bold leading-none tracking-[0.18em] text-[#EBDCC4] transition-colors hover:bg-[#35211A] sm:border-b-0 sm:border-r sm:border-[#66473B]"
-                  >
-                    <span
-                      className="absolute left-0 top-0 h-full w-px bg-[#DC9F85] opacity-0 transition-opacity group-hover:opacity-100 sm:w-[3px]"
-                      aria-hidden
-                    />
-                    СКЛАД
-                  </Link>
-                  <Link
-                    to="/account"
-                    className="flex min-h-[56px] items-center justify-center border-b border-[#66473B] bg-[#181818] px-4 py-3 text-center font-['Clash_Grotesk'] text-[11px] font-bold leading-none tracking-[0.18em] text-[#B6A596] transition-colors hover:bg-[#35211A] hover:text-[#EBDCC4] sm:border-b-0 sm:border-r sm:border-[#66473B]"
-                  >
-                    КАБИНЕТ
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="flex min-h-[56px] items-center justify-center bg-[#181818] px-4 py-3 text-center font-['Clash_Grotesk'] text-[11px] font-bold leading-none tracking-[0.18em] text-[#B6A596] transition-colors hover:bg-[#35211A] hover:text-[#EBDCC4]"
-                  >
-                    ВЫЙТИ
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 overflow-hidden rounded-[4px] border border-[#66473B] sm:grid-cols-3">
-                  <Link
-                    to="/login"
-                    className="group relative flex min-h-[56px] items-center justify-center border-b border-[#66473B] bg-[#181818] px-4 py-3 text-center font-['Clash_Grotesk'] text-[11px] font-bold leading-none tracking-[0.18em] text-[#EBDCC4] transition-colors hover:bg-[#35211A] sm:border-b-0 sm:border-r sm:border-[#66473B]"
-                  >
-                    <span className="absolute left-0 top-0 h-full w-px bg-[#DC9F85] opacity-0 transition-opacity group-hover:opacity-100 sm:w-[3px]" aria-hidden />
-                    ВОЙТИ
-                  </Link>
-                  <Link
-                    to="/login"
-                    className="flex min-h-[56px] items-center justify-center border-b border-[#66473B] bg-[#181818] px-4 py-3 text-center font-['Clash_Grotesk'] text-[11px] font-bold leading-none tracking-[0.18em] text-[#B6A596] transition-colors hover:bg-[#35211A] hover:text-[#EBDCC4] sm:border-b-0 sm:border-r sm:border-[#66473B]"
-                  >
-                    РЕГИСТРАЦИЯ
-                  </Link>
-                  <Link
-                    to="/app"
-                    className="flex min-h-[56px] items-center justify-center bg-[#181818] px-4 py-3 text-center font-['Clash_Grotesk'] text-[11px] font-bold leading-none tracking-[0.18em] text-[#B6A596] transition-colors hover:bg-[#35211A] hover:text-[#EBDCC4]"
-                  >
-                    СКЛАД
-                  </Link>
-                </div>
-              )}
-            </nav>
-          </div>
-        </section>
-      </main>
-
-      <WaitlistBadge />
+        </div>
+      </div>
     </div>
   );
-};
+}
+
+function Home() {
+  const user = useAuthStore((s) => s.user);
+  const appLink = user ? '/app' : '/login';
+  const appText = user ? 'Открыть склад' : 'Войти в склад';
+
+  return (
+    <main className="min-h-screen bg-[#f5f6f3] font-['Inter','SF_Pro_Display','Helvetica_Neue',Arial,sans-serif] text-[#101828]">
+      <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 md:px-8">
+        <Link to="/" className="flex items-center gap-3" aria-label="Open Factory">
+          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#101828] text-white">
+            <Boxes size={21} />
+          </span>
+          <span>
+            <span className="block text-[11px] font-black uppercase tracking-[0.24em] text-[#6d7a8a]">
+              Open Factory
+            </span>
+            <span className="block text-sm font-bold text-[#101828]">Умный склад</span>
+          </span>
+        </Link>
+
+        <nav className="hidden items-center gap-6 text-sm font-bold text-[#536174] md:flex">
+          <a className="transition hover:text-[#101828]" href="#product">
+            Продукт
+          </a>
+          <a className="transition hover:text-[#101828]" href="#workflow">
+            Процесс
+          </a>
+          <a className="transition hover:text-[#101828]" href="#download">
+            Скачать
+          </a>
+          <Link className="transition hover:text-[#101828]" to="/legal/terms">
+            Документы
+          </Link>
+        </nav>
+
+        <Link
+          to={appLink}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#101828] px-5 text-sm font-bold text-white shadow-[0_14px_30px_rgba(16,24,40,0.18)] transition hover:-translate-y-0.5 hover:bg-[#202b3c]"
+        >
+          {appText}
+          <ArrowRight size={16} />
+        </Link>
+      </header>
+
+      <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 pb-12 pt-6 md:px-8 lg:min-h-[calc(100svh-86px)] lg:grid-cols-[0.88fr_1.12fr] lg:pb-16 lg:pt-4">
+        <div className="max-w-xl">
+          <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-[#d7dde5] bg-white px-4 py-2 text-xs font-bold text-[#536174] shadow-[0_10px_30px_rgba(16,24,40,0.06)]">
+            <LockKeyhole size={15} />
+            Изолированные склады для каждой компании
+          </div>
+
+          <h1 className="text-5xl font-black leading-[0.96] tracking-[-0.05em] text-[#07111f] md:text-7xl">
+            Склад как рабочая карта, а не таблица
+          </h1>
+
+          <p className="mt-6 max-w-lg text-lg leading-8 text-[#536174]">
+            Размечайте пол, ставьте стеллажи, размещайте товары, выдавайте QR и находите позиции
+            по ID из 1С.
+          </p>
+
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Link
+              to={appLink}
+              className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-[#101828] px-6 text-sm font-black text-white shadow-[0_18px_40px_rgba(16,24,40,0.2)] transition hover:-translate-y-0.5 hover:bg-[#202b3c]"
+            >
+              {appText}
+              <ArrowRight size={18} />
+            </Link>
+            <a
+              href="#product"
+              className="inline-flex min-h-[52px] items-center justify-center rounded-full border border-[#cfd6df] bg-white px-6 text-sm font-black text-[#101828] transition hover:-translate-y-0.5 hover:border-[#aab5c2]"
+            >
+              Посмотреть возможности
+            </a>
+          </div>
+
+          <div className="mt-10 grid gap-3 sm:grid-cols-3">
+            {[
+              ['3D', 'план склада'],
+              ['QR', 'товары и палеты'],
+              ['ИИ', 'оценка склада'],
+            ].map(([value, label]) => (
+              <div key={label} className="rounded-2xl border border-[#dfe4ea] bg-white px-4 py-4">
+                <p className="text-2xl font-black tracking-[-0.04em] text-[#101828]">{value}</p>
+                <p className="mt-1 text-sm font-semibold text-[#6d7a8a]">{label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <WarehousePreview />
+      </section>
+
+      <section id="product" className="mx-auto max-w-7xl px-5 py-12 md:px-8 md:py-20">
+        <div className="grid gap-5 lg:grid-cols-[0.72fr_1.28fr]">
+          <div className="rounded-[28px] bg-[#101828] p-7 text-white md:p-9">
+            <p className="text-xs font-black uppercase tracking-[0.24em] text-[#b8c2cf]">Продукт</p>
+            <h2 className="mt-5 text-3xl font-black leading-tight tracking-[-0.04em] md:text-5xl">
+              Все операции привязаны к месту на складе
+            </h2>
+            <p className="mt-5 text-base leading-8 text-[#cbd5e1]">
+              Сотрудник видит не абстрактный список, а объект на карте: зону, стеллаж, палету или
+              товар на полу.
+            </p>
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-2">
+            {capabilities.map((item) => {
+              const Icon = item.icon;
+
+              return (
+                <article key={item.title} className="rounded-[24px] border border-[#dfe4ea] bg-white p-6">
+                  <div className="mb-5 grid h-12 w-12 place-items-center rounded-2xl bg-[#eef3f7] text-[#101828]">
+                    <Icon size={22} />
+                  </div>
+                  <h3 className="text-xl font-black tracking-[-0.03em] text-[#101828]">{item.title}</h3>
+                  <p className="mt-3 text-sm leading-7 text-[#536174]">{item.text}</p>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section id="workflow" className="mx-auto max-w-7xl px-5 pb-16 md:px-8 md:pb-24">
+        <div className="rounded-[28px] border border-[#dfe4ea] bg-white p-6 md:p-8">
+          <div className="flex flex-col justify-between gap-5 border-b border-[#e5e9ef] pb-7 md:flex-row md:items-end">
+            <div>
+              <p className="text-xs font-black uppercase tracking-[0.24em] text-[#6d7a8a]">Процесс</p>
+              <h2 className="mt-3 max-w-2xl text-3xl font-black tracking-[-0.04em] text-[#101828] md:text-5xl">
+                От пустого пола до управляемого склада
+              </h2>
+            </div>
+            <Link
+              to={appLink}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-[#cfd6df] px-5 text-sm font-black text-[#101828] transition hover:border-[#aab5c2]"
+            >
+              Начать работу
+              <ArrowRight size={16} />
+            </Link>
+          </div>
+
+          <div className="grid gap-0 md:grid-cols-4">
+            {workflow.map((step, index) => (
+              <div
+                key={step}
+                className="border-b border-[#e5e9ef] py-6 md:border-b-0 md:border-r md:px-5 md:last:border-r-0"
+              >
+                <span className="mb-4 grid h-9 w-9 place-items-center rounded-full bg-[#eef3f7] text-sm font-black text-[#101828]">
+                  {index + 1}
+                </span>
+                <p className="text-sm font-semibold leading-7 text-[#536174]">{step}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="download" className="mx-auto max-w-7xl px-5 py-16 md:px-8 md:py-24">
+        <div className="rounded-[28px] bg-[#101828] p-8 text-white md:p-12">
+          <div className="mx-auto max-w-2xl text-center">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs font-bold uppercase tracking-[0.2em] text-white/70">
+              <Download size={14} />
+              Скачать
+            </div>
+            <h2 className="text-3xl font-black tracking-[-0.04em] md:text-5xl">
+              Скачать Умный склад
+            </h2>
+            <p className="mt-5 text-base leading-8 text-[#cbd5e1]">
+              Основное приложение Open-Factory для работы со складом на Windows и macOS.
+            </p>
+          </div>
+
+          <div className="mt-10 grid gap-4 md:grid-cols-3">
+            <a
+              href="/downloads/smartspace/macos/Open-Factory-Smart-Warehouse-mac-arm64.dmg"
+              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:bg-white/10"
+            >
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10">
+                <Apple size={22} />
+              </div>
+              <div>
+                <p className="text-sm font-bold">Умный склад для Mac</p>
+                <p className="mt-0.5 text-xs text-white/50">Apple Silicon · DMG</p>
+              </div>
+            </a>
+
+            <a
+              href="/downloads/smartspace/macos/Open-Factory-Smart-Warehouse-mac-x64.dmg"
+              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:bg-white/10"
+            >
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10">
+                <Apple size={22} />
+              </div>
+              <div>
+                <p className="text-sm font-bold">Умный склад для Mac</p>
+                <p className="mt-0.5 text-xs text-white/50">Intel · DMG</p>
+              </div>
+            </a>
+
+            <a
+              href="/downloads/smartspace/windows/Open-Factory-Smart-Warehouse-Setup.exe"
+              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:bg-white/10"
+            >
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10">
+                <Monitor size={22} />
+              </div>
+              <div>
+                <p className="text-sm font-bold">Умный склад для Windows</p>
+                <p className="mt-0.5 text-xs text-white/50">Установщик · EXE</p>
+              </div>
+            </a>
+          </div>
+
+          <p className="mx-auto mt-6 max-w-3xl text-center text-xs leading-6 text-white/45">
+            Модуль печати QR-кодов устанавливается отдельно из окна подключения принтера внутри приложения.
+          </p>
+        </div>
+      </section>
+
+      <footer className="border-t border-[#dfe4ea] bg-white">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-5 py-6 text-sm text-[#6d7a8a] md:flex-row md:items-center md:justify-between md:px-8">
+          <span className="font-semibold">Open Factory - умный склад</span>
+          <div className="flex flex-wrap gap-4">
+            <Link className="hover:text-[#101828]" to="/legal/terms">
+              Пользовательское соглашение
+            </Link>
+            <Link className="hover:text-[#101828]" to="/legal/privacy">
+              Политика конфиденциальности
+            </Link>
+          </div>
+        </div>
+      </footer>
+    </main>
+  );
+}
 
 export default Home;

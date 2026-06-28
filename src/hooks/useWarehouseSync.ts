@@ -4,6 +4,7 @@ import {
   buildWarehouseSnapshotFromState,
   type WarehouseSnapshot,
 } from '@/store/warehouseStore';
+import { useAuthStore } from '@/store/authStore';
 
 const DEBOUNCE_MS = 750;
 
@@ -12,10 +13,16 @@ function putWarehouseState(token: string) {
   const body = buildWarehouseSnapshotFromState({
     shelves: s.shelves,
     pallets: s.pallets,
+    boxes: s.boxes,
     items: s.items,
     layerAddTargetByPallet: s.layerAddTargetByPallet,
     pendingItemDims: s.pendingItemDims,
     floorZones: s.floorZones,
+    floorPlan: s.floorPlan,
+    rooms: s.rooms,
+    activeRoomId: s.activeRoomId,
+    activeFloorIndex: s.activeFloorIndex,
+    sceneObjects: s.sceneObjects,
     gpsHome: s.gpsHome,
   });
   return fetch('/api/warehouse/state', {
@@ -34,6 +41,7 @@ function putWarehouseState(token: string) {
  * снимок с сервера не применяется — иначе ответ перезаписал бы локальные правки.
  */
 export function useWarehouseSync(token: string | null) {
+  const user = useAuthStore((s) => s.user);
   const hydrated = useRef(false);
   const userEditedWhileLoading = useRef(false);
   const isApplyingSnapshot = useRef(false);
@@ -42,7 +50,7 @@ export function useWarehouseSync(token: string | null) {
     hydrated.current = false;
     userEditedWhileLoading.current = false;
     isApplyingSnapshot.current = false;
-    if (!token) return;
+    if (!token || !user?.companyId) return;
 
     let cancelled = false;
     (async () => {
@@ -67,11 +75,17 @@ export function useWarehouseSync(token: string | null) {
           useWarehouseStore.getState().applyServerSnapshot({
             shelves: data.shelves ?? [],
             pallets: data.pallets ?? [],
+            boxes: data.boxes ?? [],
             items: data.items ?? [],
             layerAddTargetByPallet: data.layerAddTargetByPallet ?? {},
             nextId: data.nextId ?? 1,
             pendingItemDims: data.pendingItemDims ?? null,
             floorZones: data.floorZones,
+            floorPlan: data.floorPlan,
+            rooms: data.rooms,
+            activeRoomId: data.activeRoomId,
+            activeFloorIndex: data.activeFloorIndex,
+            sceneObjects: data.sceneObjects,
             gpsHome: data.gpsHome,
           });
         } finally {
@@ -87,20 +101,20 @@ export function useWarehouseSync(token: string | null) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, user?.companyId]);
 
   /** Любое изменение стора до гидрации — не затирать ответом GET. */
   useEffect(() => {
-    if (!token) return;
+    if (!token || !user?.companyId) return;
     const unsub = useWarehouseStore.subscribe(() => {
       if (hydrated.current || isApplyingSnapshot.current) return;
       userEditedWhileLoading.current = true;
     });
     return unsub;
-  }, [token]);
+  }, [token, user?.companyId]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || !user?.companyId) return;
 
     let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -119,5 +133,5 @@ export function useWarehouseSync(token: string | null) {
       unsub();
       if (timer) clearTimeout(timer);
     };
-  }, [token]);
+  }, [token, user?.companyId]);
 }

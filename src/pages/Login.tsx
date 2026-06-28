@@ -1,11 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
-import { NoiseOverlay } from '@/components/editorial/NoiseOverlay';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { toast } from 'sonner';
-
-const BG = '#181818';
+import { PageShell } from '@/components/editorial/PageShell';
 
 type ConsentDocRowProps = {
   title: string;
@@ -17,14 +15,14 @@ type ConsentDocRowProps = {
 
 function ConsentDocRow({ title, href, name, value, onChange }: ConsentDocRowProps) {
   return (
-    <div className="rounded-[4px] border border-[#66473B] p-4">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="min-w-0 flex-1 text-sm leading-snug text-[#B6A596]">
+        <p className="min-w-0 flex-1 text-sm leading-snug text-slate-600">
           <Link
             to={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-[#DC9F85] underline decoration-[#66473B] underline-offset-4 transition-colors hover:text-[#EBDCC4]"
+            className="font-semibold text-sky-700 underline decoration-sky-200 underline-offset-4 transition-colors hover:text-sky-900"
           >
             {title}
           </Link>
@@ -37,10 +35,10 @@ function ConsentDocRow({ title, href, name, value, onChange }: ConsentDocRowProp
               value="yes"
               checked={value === 'yes'}
               onChange={() => onChange('yes')}
-              className="h-4 w-4 shrink-0 border-[#66473B] bg-[#181818] text-[#DC9F85] focus:ring-1 focus:ring-[#DC9F85]"
-              style={{ accentColor: '#DC9F85' }}
+              className="h-4 w-4 shrink-0 border-slate-300 bg-white text-sky-600 focus:ring-1 focus:ring-sky-500"
+              style={{ accentColor: '#0284c7' }}
             />
-            <span className="font-['Clash_Grotesk'] text-[11px] font-bold uppercase tracking-[0.15em] text-[#EBDCC4]">
+            <span className="text-[11px] font-black uppercase tracking-[0.15em] text-slate-900">
               Да
             </span>
           </label>
@@ -51,10 +49,10 @@ function ConsentDocRow({ title, href, name, value, onChange }: ConsentDocRowProp
               value="no"
               checked={value === 'no'}
               onChange={() => onChange('no')}
-              className="h-4 w-4 shrink-0 border-[#66473B] bg-[#181818] text-[#DC9F85] focus:ring-1 focus:ring-[#DC9F85]"
-              style={{ accentColor: '#DC9F85' }}
+              className="h-4 w-4 shrink-0 border-slate-300 bg-white text-sky-600 focus:ring-1 focus:ring-sky-500"
+              style={{ accentColor: '#0284c7' }}
             />
-            <span className="font-['Clash_Grotesk'] text-[11px] font-bold uppercase tracking-[0.15em] text-[#B6A596]">
+            <span className="text-[11px] font-black uppercase tracking-[0.15em] text-slate-500">
               Нет
             </span>
           </label>
@@ -67,7 +65,9 @@ function ConsentDocRow({ title, href, name, value, onChange }: ConsentDocRowProp
 const Login = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/app';
+  const nextParam = new URLSearchParams(location.search).get('next');
+  const safeNext = nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : null;
+  const from = safeNext || (location.state as { from?: { pathname: string } })?.from?.pathname || '/app';
 
   const hydrate = useAuthStore((s) => s.hydrate);
   const login = useAuthStore((s) => s.login);
@@ -103,8 +103,8 @@ const Login = () => {
   const [forgotLoading, setForgotLoading] = useState(false);
 
   useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
+    if (!ready) void hydrate();
+  }, [hydrate, ready]);
 
   useEffect(() => {
     if (ready && user) {
@@ -258,6 +258,18 @@ const Login = () => {
         return;
       }
       toast.success('Регистрация завершена');
+      const loginResult = await login(trimmedEmail, registerPassword);
+      if (loginResult === 'ok') {
+        navigate('/account', { replace: true });
+        return;
+      }
+      if (loginResult === 'needs_verification') {
+        setPendingVerificationEmail(trimmedEmail);
+        setVerifyCode('');
+        return;
+      }
+      setTab('login');
+      setLoginField(trimmedEmail);
     } catch (err) {
       toast.error(String(err instanceof Error ? err.message : 'Ошибка'));
     } finally {
@@ -266,70 +278,45 @@ const Login = () => {
   };
 
   const inputClass =
-    'w-full min-h-[48px] rounded-[4px] border border-[#66473B] bg-transparent px-4 py-3 text-sm font-normal text-[#EBDCC4] outline-none placeholder:text-[#66473B] focus-visible:border-[#DC9F85] focus-visible:ring-1 focus-visible:ring-[#DC9F85]';
+    'w-full min-h-[48px] rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-normal text-slate-900 outline-none placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-1 focus-visible:ring-sky-500';
 
   const labelClass =
-    "mb-2 block font-['General_Sans'] text-[10px] font-medium uppercase tracking-[0.28em] text-[#B6A596] md:text-[11px]";
+    'mb-2 block text-[10px] font-medium uppercase tracking-[0.28em] text-slate-500 md:text-[11px]';
 
   if (!ready) {
     return (
-      <div
-        className="relative flex min-h-screen items-center justify-center font-['General_Sans'] text-sm font-light text-[#B6A596]"
-        style={{ backgroundColor: BG }}
-      >
-        <NoiseOverlay />
-        <span className="relative z-10 tracking-[0.2em]">Загрузка…</span>
-      </div>
+      <PageShell tag="SD—AUTH" title="Загрузка..." intro="Подготавливаем сессию и проверяем доступ.">
+        <span className="text-sm font-medium uppercase tracking-[0.2em] text-slate-500">Загрузка…</span>
+      </PageShell>
     );
   }
 
   return (
-    <div
-      className="relative min-h-screen overflow-x-hidden font-['General_Sans'] font-light text-[#EBDCC4] antialiased"
-      style={{ backgroundColor: BG }}
+    <PageShell
+      tag="SD—AUTH"
+      title="Вход в систему"
+      intro="Авторизуйтесь для доступа к складу, личному кабинету и панели управления."
+      backTo="/"
     >
-      <NoiseOverlay />
-
-      <nav className="absolute left-0 right-0 top-0 z-40 flex items-center gap-4 px-5 py-7 md:gap-8 md:px-10 md:py-9">
-        <Link
-          to="/"
-          className="shrink-0 font-['Clash_Grotesk'] text-[10px] font-semibold uppercase tracking-[0.22em] text-[#B6A596] transition-colors hover:text-[#EBDCC4] md:text-xs"
-        >
-          ← На главную
-        </Link>
-        <div className="h-px min-w-0 flex-1 bg-[#35211A]" aria-hidden />
-        <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.2em] text-[#35211A] md:text-[11px]">
-          SD—AUTH
-        </span>
-      </nav>
-
-      <main className="relative z-10 mx-auto flex min-h-screen max-w-md flex-col justify-center px-5 pb-16 pt-28 md:px-6 md:pt-32">
-        <div className="mb-8">
-          <div className="mb-4 flex items-center gap-3">
-            <div className="h-px w-4 bg-[#DC9F85]" aria-hidden />
-            <span className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#35211A] md:text-[11px]">
-              Учётная запись
-            </span>
-          </div>
-          <h1 className="font-['Clash_Grotesk'] text-3xl font-bold uppercase leading-[0.9] tracking-tight text-[#EBDCC4] md:text-4xl">
-            Вход
-          </h1>
-          <p className="mt-3 text-sm font-light leading-relaxed text-[#B6A596]">
-            Сотрудник компании. Директор может добавлять пользователей в панели «Компании».
+      <div className="grid gap-8 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
+        <div className="space-y-4">
+          <p className="text-sm font-medium uppercase tracking-[0.28em] text-slate-500">
+            Учётная запись
+          </p>
+          <h2 className="text-2xl font-black tracking-[-0.04em] text-slate-950">
+            Сотрудник компании. Директор может добавлять пользователей в панели управления.
+          </h2>
+          <p className="max-w-xl text-base leading-7 text-slate-600">
+            Доступ к складу открывается после входа. Регистрация и подтверждение почты остаются, но
+            интерфейс теперь соответствует новому лендингу.
           </p>
         </div>
 
         {pendingVerificationEmail ? (
-          <form onSubmit={handleVerifySubmit} className="space-y-6">
-            <div className="mb-2 flex items-center gap-3">
-              <div className="h-px w-4 bg-[#DC9F85]" aria-hidden />
-              <span className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#35211A] md:text-[11px]">
-                Подтверждение почты
-              </span>
-            </div>
-            <p className="text-sm font-light leading-relaxed text-[#B6A596]">
+          <form onSubmit={handleVerifySubmit} className="space-y-6 rounded-[2rem] border border-white/70 bg-white/80 p-6 shadow-[0_18px_40px_rgba(15,23,42,0.06)] backdrop-blur-md">
+            <p className="text-sm leading-relaxed text-slate-600">
               Мы отправили 6-значный код на{' '}
-              <span className="font-medium text-[#EBDCC4]">{pendingVerificationEmail}</span>. Введите его ниже. Код
+              <span className="font-semibold text-slate-950">{pendingVerificationEmail}</span>. Введите его ниже. Код
               действует 15 минут.
             </p>
             <div className="flex flex-col items-center gap-3">
@@ -348,7 +335,7 @@ const Login = () => {
                     <InputOTPSlot
                       key={i}
                       index={i}
-                      className="h-12 w-10 rounded-[4px] border border-[#66473B] bg-transparent text-lg font-semibold text-[#EBDCC4] first:rounded-l-[4px] first:border-l last:rounded-r-[4px] data-[active=true]:border-[#DC9F85] data-[active=true]:ring-1 data-[active=true]:ring-[#DC9F85]"
+                      className="h-12 w-10 rounded-2xl border border-slate-200 bg-white text-lg font-semibold text-slate-950 first:rounded-l-2xl first:border-l last:rounded-r-2xl data-[active=true]:border-sky-500 data-[active=true]:ring-1 data-[active=true]:ring-sky-500"
                     />
                   ))}
                 </InputOTPGroup>
@@ -357,8 +344,8 @@ const Login = () => {
             <button
               type="submit"
               disabled={verifyLoading}
-              className="min-h-[52px] w-full rounded-[4px] border-0 px-4 text-xs font-bold uppercase tracking-[0.2em] transition-opacity disabled:opacity-50"
-              style={{ backgroundColor: '#DC9F85', color: BG }}
+              className="min-h-[52px] w-full rounded-full border-0 px-4 text-xs font-bold uppercase tracking-[0.2em] transition-opacity disabled:opacity-50"
+              style={{ backgroundColor: '#0f172a', color: 'white' }}
             >
               {verifyLoading ? 'Проверка…' : 'Подтвердить email'}
             </button>
@@ -367,7 +354,7 @@ const Login = () => {
                 type="button"
                 disabled={resendLoading}
                 onClick={() => void handleResendCode()}
-                className="min-h-[44px] rounded-[4px] border border-[#66473B] bg-transparent px-4 text-[11px] font-bold uppercase tracking-[0.18em] text-[#B6A596] transition-colors hover:bg-[#35211A] hover:text-[#EBDCC4] disabled:opacity-50"
+                className="min-h-[44px] rounded-full border border-slate-200 bg-white px-4 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
               >
                 {resendLoading ? 'Отправка…' : 'Отправить код снова'}
               </button>
@@ -377,28 +364,28 @@ const Login = () => {
                   setPendingVerificationEmail(null);
                   setVerifyCode('');
                 }}
-                className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#35211A] underline-offset-4 transition-colors hover:text-[#B6A596]"
+                className="text-[11px] font-medium uppercase tracking-[0.14em] text-sky-700 underline-offset-4 transition-colors hover:text-sky-900"
               >
                 Назад к входу
               </button>
             </div>
-            <p className="text-[11px] leading-relaxed text-[#35211A]">
+            <p className="text-[11px] leading-relaxed text-slate-500">
               Без настройки SMTP на сервере код выводится в консоль API (режим разработки).
             </p>
           </form>
         ) : (
           <>
-            <div className="mb-8 grid grid-cols-2 overflow-hidden rounded-[4px] border border-[#66473B]">
+            <div className="mb-8 grid grid-cols-[0.82fr_1.18fr] overflow-hidden rounded-full border border-slate-200 bg-white/75 p-1 shadow-[0_10px_32px_rgba(15,23,42,0.05)] backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => {
                   setTab('login');
                   setShowForgotPassword(false);
                 }}
-                className={`min-h-[52px] border-r border-[#66473B] px-3 py-3 text-center font-['Clash_Grotesk'] text-[11px] font-bold uppercase tracking-[0.18em] transition-colors ${
+                className={`min-h-[52px] whitespace-nowrap rounded-full px-2 py-3 text-center text-[10px] font-black uppercase tracking-[0.04em] transition-colors sm:px-3 sm:text-[11px] sm:tracking-[0.12em] ${
                   tab === 'login'
-                    ? 'bg-[#35211A] text-[#EBDCC4]'
-                    : 'bg-[#181818] text-[#B6A596] hover:bg-[#35211A]/60 hover:text-[#EBDCC4]'
+                    ? 'bg-slate-950 text-white'
+                    : 'bg-transparent text-slate-600 hover:text-slate-950'
                 }`}
               >
                 ВОЙТИ
@@ -409,10 +396,10 @@ const Login = () => {
                   setTab('register');
                   setShowForgotPassword(false);
                 }}
-                className={`min-h-[52px] px-3 py-3 text-center font-['Clash_Grotesk'] text-[11px] font-bold uppercase tracking-[0.14em] transition-colors ${
+                className={`min-h-[52px] whitespace-nowrap rounded-full px-1.5 py-3 text-center text-[9px] font-black uppercase tracking-[-0.01em] transition-colors sm:px-2 sm:text-[10px] sm:tracking-[0.04em] xl:text-[11px] ${
                   tab === 'register'
-                    ? 'bg-[#35211A] text-[#EBDCC4]'
-                    : 'bg-[#181818] text-[#B6A596] hover:bg-[#35211A]/60 hover:text-[#EBDCC4]'
+                    ? 'bg-slate-950 text-white'
+                    : 'bg-transparent text-slate-600 hover:text-slate-950'
                 }`}
               >
                 РЕГИСТРАЦИЯ
@@ -421,8 +408,8 @@ const Login = () => {
 
             {tab === 'login' ? (
               showForgotPassword ? (
-                <form onSubmit={handleForgotSubmit} className="space-y-5">
-                  <p className="text-sm font-light leading-relaxed text-[#B6A596]">
+                <form onSubmit={handleForgotSubmit} className="space-y-5 rounded-[2rem] border border-white/70 bg-white/80 p-6 shadow-[0_18px_40px_rgba(15,23,42,0.06)] backdrop-blur-md">
+                  <p className="text-sm leading-relaxed text-slate-600">
                     Введите email учётной записи — отправим письмо со ссылкой на страницу смены пароля.
                   </p>
                   <div>
@@ -435,15 +422,15 @@ const Login = () => {
                       autoComplete="email"
                       value={loginField}
                       onChange={(e) => setLoginField(e.target.value)}
-                      className={inputClass}
+                    className={inputClass}
                       required
                     />
                   </div>
                   <button
                     type="submit"
                     disabled={forgotLoading}
-                    className="min-h-[52px] w-full rounded-[4px] border-0 px-4 text-xs font-bold uppercase tracking-[0.2em] transition-opacity disabled:opacity-50"
-                    style={{ backgroundColor: '#DC9F85', color: BG }}
+                    className="min-h-[52px] w-full rounded-full border-0 px-4 text-xs font-bold uppercase tracking-[0.2em] transition-opacity disabled:opacity-50"
+                    style={{ backgroundColor: '#0f172a', color: 'white' }}
                   >
                     {forgotLoading ? 'Отправка…' : 'Отправить ссылку'}
                   </button>
@@ -453,20 +440,20 @@ const Login = () => {
                       setShowForgotPassword(false);
                       clearError();
                     }}
-                    className="w-full text-center text-[11px] font-medium uppercase tracking-[0.14em] text-[#35211A] transition-colors hover:text-[#B6A596]"
+                    className="w-full text-center text-[11px] font-medium uppercase tracking-[0.14em] text-sky-700 transition-colors hover:text-sky-900"
                   >
                     Назад ко входу
                   </button>
                 </form>
               ) : (
-                <form onSubmit={handleLogin} className="space-y-5">
+                <form onSubmit={handleLogin} className="space-y-5 rounded-[2rem] border border-white/70 bg-white/80 p-6 shadow-[0_18px_40px_rgba(15,23,42,0.06)] backdrop-blur-md">
                   <div>
                     <label htmlFor="login" className={labelClass}>
-                      Email
+                      Логин / Email
                     </label>
                     <input
             id="login"
-                      type="email"
+                      type="text"
                       autoComplete="username"
             value={loginField}
             onChange={(e) => setLoginField(e.target.value)}
@@ -494,7 +481,7 @@ const Login = () => {
                           clearError();
                           setShowForgotPassword(true);
                         }}
-                        className="text-[11px] font-medium uppercase tracking-[0.12em] text-[#DC9F85] transition-colors hover:text-[#EBDCC4]"
+                        className="text-[11px] font-medium uppercase tracking-[0.12em] text-sky-700 transition-colors hover:text-sky-900"
                       >
                         Забыли пароль?
                       </button>
@@ -503,15 +490,15 @@ const Login = () => {
                   <button
                     type="submit"
                     disabled={loginLoading}
-                    className="min-h-[52px] w-full rounded-[4px] border-0 px-4 text-xs font-bold uppercase tracking-[0.2em] transition-opacity disabled:opacity-50"
-                    style={{ backgroundColor: '#DC9F85', color: BG }}
+                    className="min-h-[52px] w-full rounded-full border-0 px-4 text-xs font-bold uppercase tracking-[0.2em] transition-opacity disabled:opacity-50"
+                    style={{ backgroundColor: '#0f172a', color: 'white' }}
                   >
                     {loginLoading ? 'Вход…' : 'Войти'}
                   </button>
       </form>
               )
             ) : (
-          <form onSubmit={handleRegister} className="space-y-5">
+          <form onSubmit={handleRegister} className="space-y-5 rounded-[2rem] border border-white/70 bg-white/80 p-6 shadow-[0_18px_40px_rgba(15,23,42,0.06)] backdrop-blur-md">
             <div>
               <label htmlFor="reg-login" className={labelClass}>
                 Email
@@ -556,7 +543,7 @@ const Login = () => {
         </div>
 
             <fieldset className="space-y-4 border-0 p-0">
-              <legend className="mb-3 font-['General_Sans'] text-[10px] font-medium uppercase tracking-[0.28em] text-[#B6A596] md:text-[11px]">
+              <legend className="mb-3 text-[10px] font-medium uppercase tracking-[0.28em] text-slate-500 md:text-[11px]">
                 Согласие с документами
               </legend>
 
@@ -586,11 +573,11 @@ const Login = () => {
             <button
               type="submit"
               disabled={registerLoading}
-              className="min-h-[52px] w-full rounded-[4px] border border-[#66473B] bg-transparent px-4 text-xs font-bold uppercase tracking-[0.2em] text-[#EBDCC4] transition-colors hover:bg-[#35211A] disabled:opacity-50"
+              className="min-h-[52px] w-full rounded-full border border-slate-200 bg-white px-4 text-xs font-bold uppercase tracking-[0.2em] text-slate-900 transition-colors hover:bg-slate-50 disabled:opacity-50"
             >
               {registerLoading ? 'Регистрация…' : 'Зарегистрироваться'}
             </button>
-            <p className="text-[11px] font-normal leading-relaxed text-[#35211A]">
+            <p className="text-[11px] font-normal leading-relaxed text-slate-500">
               Новый пользователь получает роль «сотрудник» в первой компании на сервере. После регистрации на почту
               придёт код из 6 цифр.
             </p>
@@ -598,8 +585,8 @@ const Login = () => {
         )}
           </>
         )}
-      </main>
-    </div>
+      </div>
+    </PageShell>
   );
 };
 

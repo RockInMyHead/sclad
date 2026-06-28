@@ -1,0 +1,319 @@
+import { useMemo, useState } from 'react';
+import { Check, Download, Loader2, MonitorDown, Printer, Usb, XCircle } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  connectBrowserUsbPrinter,
+  getBrowserUsbPrinterName,
+  isBrowserUsbPrinterSupported,
+  printBrowserUsbTestLabel,
+  reconnectKnownBrowserUsbPrinter,
+} from '@/lib/browserUsbPrinter';
+import {
+  connectLocalUsbPrinter,
+  printLocalPrinterImage,
+  renderOpenFactoryTestLabel,
+  scanLocalPrinters,
+  type LocalPrinter,
+  type LocalPrinterDevice,
+} from '@/lib/localPrinter';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+
+interface PrinterConnectModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalProps) => {
+  const [loading, setLoading] = useState(false);
+  const [printing, setPrinting] = useState(false);
+  const [error, setError] = useState('');
+  const [printers, setPrinters] = useState<LocalPrinter[]>([]);
+  const [devices, setDevices] = useState<LocalPrinterDevice[]>([]);
+  const [selectedPrinter, setSelectedPrinter] = useState('');
+  const [agentPlatform, setAgentPlatform] = useState('');
+  const [browserUsbPrinter, setBrowserUsbPrinter] = useState(() => getBrowserUsbPrinterName());
+
+  const usbDevices = useMemo(() => devices.filter((device) => device.isUsb), [devices]);
+  const [browserBlocksLocalAgent, setBrowserBlocksLocalAgent] = useState(false);
+
+  const refresh = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const directName = await reconnectKnownBrowserUsbPrinter().catch(() => null);
+      if (directName) setBrowserUsbPrinter(directName);
+      const data = await scanLocalPrinters();
+      setBrowserBlocksLocalAgent(false);
+      setPrinters(data.printers);
+      setDevices(data.devices);
+      setAgentPlatform(data.platform || '');
+      const defaultPrinter = data.printers.find((printer) => printer.isDefault)?.name;
+      const configured = data.printers.find((printer) => printer.name === data.configuredPrinter)?.name;
+      setSelectedPrinter(configured || defaultPrinter || data.printers[0]?.name || '');
+      if (!data.printers.length && !data.devices.length) {
+        setError('Принтеры не найдены. Подключите QR-принтер по USB/Type-C, включите его и нажмите «Сканировать устройства» ещё раз. Если принтер уже подключён, добавьте его в системных настройках печати.');
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Локальный агент печати не найден.';
+      setBrowserBlocksLocalAgent(msg.includes('защищённый') || msg.includes('HTTPS') || msg.includes('сертификат'));
+      setError(msg);
+      setPrinters([]);
+      setDevices([]);
+      setSelectedPrinter('');
+      setAgentPlatform('');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const connectDirectUsb = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const name = await connectBrowserUsbPrinter();
+      setBrowserUsbPrinter(name);
+      await printBrowserUsbTestLabel();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось подключить USB-принтер напрямую из браузера');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const connectUsb = async (deviceUri: string) => {
+    setLoading(true);
+    setError('');
+    try {
+      const name = deviceUri.toLowerCase().includes('urovo') ? 'Urovo_K329' : 'OpenFactory_QR';
+      const result = await connectLocalUsbPrinter(deviceUri, name);
+      toast.success(`Принтер подключён: ${result.printer}`);
+      await refresh();
+      await printTest(result.printer);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось подключить USB-принтер');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const printTest = async (printer = selectedPrinter) => {
+    if (browserUsbPrinter) {
+      setPrinting(true);
+      setError('');
+      try {
+        await printBrowserUsbTestLabel();
+      } finally {
+        setPrinting(false);
+      }
+      return;
+    }
+    if (browserBlocksLocalAgent) {
+      setError('Локальный агент печати не отвечает. Для печати без установки нажмите «Подключить USB напрямую» в Chrome или Edge.');
+      return;
+    }
+    if (!printer) {
+      toast.error('Выберите принтер');
+      return;
+    }
+    setPrinting(true);
+    setError('');
+    try {
+      const imageData = renderOpenFactoryTestLabel();
+      const result = await printLocalPrinterImage(imageData, 'Open-Factory.ru test', printer);
+      toast.success(`Тестовая печать отправлена: ${result.printer}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось отправить тестовую печать');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    onOpenChange(next);
+    if (next) {
+      void refresh();
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="box-border flex max-h-[92vh] w-[calc(100vw-2rem)] max-w-[34rem] flex-col overflow-hidden rounded-2xl border border-white/70 bg-white/95 p-5 text-slate-950 shadow-[0_24px_80px_rgba(15,23,42,0.18)] backdrop-blur-md sm:w-[min(94vw,34rem)]">
+        <DialogHeader className="space-y-2">
+          <DialogTitle className="flex items-center gap-2 text-base font-extrabold text-slate-950">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-950 text-white">
+              <Printer className="h-4 w-4" />
+            </span>
+            Подключить принтер
+          </DialogTitle>
+          <DialogDescription className="text-xs leading-relaxed text-slate-500">
+            Для стабильной печати установите Open-Factory Print Bridge. Приложение работает в фоне, обновляется автоматически и печатает из любого браузера.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden pr-1">
+          <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+            <div className="flex items-start gap-2">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-white">
+                <MonitorDown className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold text-slate-950">Open-Factory Print Bridge</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Рекомендуемый вариант для Windows/macOS: приложение видит системные принтеры, запускается вместе с компьютером и обновляется автоматически.
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-2 min-[390px]:grid-cols-3">
+              <a
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center text-xs font-extrabold text-slate-950 hover:bg-slate-100"
+                href="/downloads/print-bridge/windows/Open-Factory-Print-Bridge-Setup.exe"
+                download
+              >
+                <Download className="mr-2 h-4 w-4" />
+                Скачать Windows
+              </a>
+              <a
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center text-xs font-extrabold text-slate-950 hover:bg-slate-100"
+                href="/downloads/print-bridge/macos/Open-Factory-Print-Bridge-mac-arm64.dmg"
+                download
+              >
+                <Download className="mr-2 h-4 w-4" />
+                macOS Apple
+              </a>
+              <a
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-center text-xs font-extrabold text-slate-950 hover:bg-slate-100"
+                href="/downloads/print-bridge/macos/Open-Factory-Print-Bridge-mac-x64.dmg"
+                download
+              >
+                <Download className="mr-2 h-4 w-4" />
+                macOS Intel
+              </a>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Прямое USB-подключение</p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              {browserUsbPrinter
+                ? `Подключён браузерный USB-принтер: ${browserUsbPrinter}`
+                : isBrowserUsbPrinterSupported()
+                  ? 'Нажмите кнопку, выберите Type-C/USB-принтер в системном окне браузера, затем будет напечатана тестовая этикетка.'
+                  : 'В этом браузере нет WebUSB. Откройте сайт в Chrome или Edge на этом же компьютере.'}
+            </p>
+            <Button
+              type="button"
+              onClick={connectDirectUsb}
+              disabled={loading || !isBrowserUsbPrinterSupported()}
+              className="mt-3 h-auto min-h-11 w-full whitespace-normal rounded-xl bg-slate-950 px-3 py-3 text-xs font-bold leading-snug text-white disabled:opacity-60"
+            >
+              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Usb className="mr-2 h-4 w-4" />}
+              {browserUsbPrinter ? 'Переподключить USB напрямую' : 'Подключить USB напрямую'}
+            </Button>
+          </div>
+
+          <Button type="button" onClick={refresh} disabled={loading || browserBlocksLocalAgent} className="h-auto min-h-11 w-full whitespace-normal rounded-xl bg-slate-950 px-3 py-3 text-xs font-bold leading-snug text-white disabled:opacity-60">
+            {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+            {browserBlocksLocalAgent ? 'Системный агент недоступен' : 'Сканировать системные принтеры'}
+          </Button>
+
+          {error && (
+            <div className="min-w-0 space-y-2 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-3 text-xs leading-relaxed text-amber-900">
+              <p>{error}</p>
+              {browserBlocksLocalAgent ? (
+                <div className="space-y-2 rounded-xl bg-white/70 px-3 py-2 text-[11px] text-amber-950">
+                  <p>Установите Print Bridge для стабильной работы из любого браузера. Без установки используйте «Подключить USB напрямую» в Chrome или Edge.</p>
+                </div>
+              ) : null}
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Системные принтеры</p>
+            {printers.length ? (
+              <div className="space-y-2">
+                {printers.map((printer) => (
+                  <button
+                    key={printer.name}
+                    type="button"
+                    onClick={() => setSelectedPrinter(printer.name)}
+                    className={`box-border flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-2xl border px-3 py-2 text-left text-xs transition ${
+                      selectedPrinter === printer.name
+                        ? 'border-slate-950 bg-slate-950 text-white'
+                        : 'border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 overflow-hidden">
+                      <span className="block truncate font-bold">{printer.name}</span>
+                      <span className={`block truncate text-[10px] ${selectedPrinter === printer.name ? 'text-white/70' : 'text-slate-500'}`}>
+                        {printer.isDefault ? 'по умолчанию' : printer.raw || 'готов'}
+                      </span>
+                    </span>
+                    {selectedPrinter === printer.name ? <Check className="h-4 w-4 shrink-0" /> : null}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                {browserBlocksLocalAgent
+                  ? 'Список системных принтеров скрыт: браузер не получил ответ от защищённого локального агента.'
+                  : 'Системные принтеры не найдены. Это нормально, если принтер ещё не подключён или не добавлен в систему.'}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">USB-устройства</p>
+            {usbDevices.length ? (
+              <div className="space-y-2">
+                {usbDevices.map((device) => (
+                  <div key={device.uri} className="box-border min-w-0 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="flex items-start gap-2">
+                      <Usb className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-bold text-slate-950">{device.uri}</div>
+                        <div className="mt-0.5 truncate text-[10px] text-slate-500">{device.raw}</div>
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-3 h-auto min-h-10 w-full whitespace-normal rounded-xl border-slate-200 bg-white px-3 py-2 text-xs font-bold leading-snug"
+                      onClick={() => connectUsb(device.uri)}
+                      disabled={loading || printing}
+                    >
+                      Подключить и напечатать тест
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                {browserBlocksLocalAgent
+                  ? 'USB-сканирование недоступно на HTTPS-странице без защищённого локального агента для macOS или Windows.'
+                  : 'USB-принтеры не найдены. Проверьте кабель Type-C/USB, питание принтера и разрешения системы.'}
+              </div>
+            )}
+          </div>
+
+          <div className="grid min-w-0 grid-cols-1 gap-2 min-[390px]:grid-cols-2">
+            <Button type="button" variant="outline" className="h-auto min-h-11 rounded-xl border-slate-200 bg-white px-3 py-3 text-xs font-bold" onClick={() => onOpenChange(false)}>
+              <XCircle className="mr-2 h-4 w-4" />
+              Закрыть
+            </Button>
+            <Button type="button" className="h-auto min-h-11 whitespace-normal rounded-xl bg-slate-950 px-3 py-3 text-xs font-bold leading-snug text-white" onClick={() => printTest()} disabled={(!selectedPrinter && !browserUsbPrinter) || printing || (browserBlocksLocalAgent && !browserUsbPrinter)}>
+              {printing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+              Тестовая печать
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};

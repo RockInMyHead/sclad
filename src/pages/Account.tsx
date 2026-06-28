@@ -1,11 +1,10 @@
 import { FormEvent, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
-import { NoiseOverlay } from '@/components/editorial/NoiseOverlay';
-import { Warehouse, User } from 'lucide-react';
+import { useWarehouseStore } from '@/store/warehouseStore';
+import { PageShell } from '@/components/editorial/PageShell';
+import { LogOut, Warehouse, User } from 'lucide-react';
 import { toast } from 'sonner';
-
-const BG = '#181818';
 
 const ROLE_LABEL_RU: Record<string, string> = {
   director: 'Директор',
@@ -26,6 +25,8 @@ function formatPermissions(perms: string[]) {
 const Account = () => {
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
+  const logout = useAuthStore((s) => s.logout);
+  const resetWarehouse = useWarehouseStore((s) => s.resetWarehouse);
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -33,10 +34,14 @@ const Account = () => {
   const [loading, setLoading] = useState(false);
 
   const inputClass =
-    'w-full min-h-[48px] rounded-[4px] border border-[#66473B] bg-transparent px-4 py-3 text-sm font-normal text-[#EBDCC4] outline-none placeholder:text-[#66473B] focus-visible:border-[#DC9F85] focus-visible:ring-1 focus-visible:ring-[#DC9F85]';
+    'w-full min-h-[48px] rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-normal text-slate-900 outline-none placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-1 focus-visible:ring-sky-500';
+  const labelClass = 'mb-2 block text-[10px] font-medium uppercase tracking-[0.28em] text-slate-500 md:text-[11px]';
 
-  const labelClass =
-    "mb-2 block font-['General_Sans'] text-[10px] font-medium uppercase tracking-[0.28em] text-[#B6A596] md:text-[11px]";
+  const handleLogout = () => {
+    resetWarehouse();
+    logout();
+    navigate('/login', { replace: true });
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -59,9 +64,7 @@ const Account = () => {
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        throw new Error(data.error || 'Не удалось обновить пароль');
-      }
+      if (!res.ok) throw new Error(data.error || 'Не удалось обновить пароль');
       toast.success('Пароль обновлён');
       setCurrentPassword('');
       setNewPassword('');
@@ -74,97 +77,63 @@ const Account = () => {
   };
 
   return (
-    <div
-      className="relative min-h-screen overflow-x-hidden font-['General_Sans'] font-light text-[#EBDCC4] antialiased"
-      style={{ backgroundColor: BG }}
-    >
-      <NoiseOverlay />
-
-      <nav className="absolute left-0 right-0 top-0 z-40 flex items-center gap-4 px-5 py-7 md:gap-8 md:px-10 md:py-9">
-        <Link
-          to="/"
-          className="shrink-0 font-['Clash_Grotesk'] text-[10px] font-semibold uppercase tracking-[0.22em] text-[#B6A596] transition-colors hover:text-[#EBDCC4] md:text-xs"
-        >
-          ← На главную
-        </Link>
-        <div className="h-px min-w-0 flex-1 bg-[#35211A]" aria-hidden />
-        <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.2em] text-[#35211A] md:text-[11px]">
-          SD—PROFILE
-        </span>
-      </nav>
-
-      <main className="relative z-10 mx-auto max-w-2xl px-5 pb-24 pt-28 md:px-10 md:pb-32 md:pt-36">
-        <header className="mb-10">
-          <div className="mb-4 flex items-center gap-3">
-            <div className="h-px w-4 bg-[#DC9F85]" aria-hidden />
-            <span className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#35211A] md:text-[11px]">
-              Личный кабинет
-            </span>
+    <PageShell tag="SD—PROFILE" title="Личный кабинет" intro="Просматривайте роль, компанию и меняйте пароль без лишней навигации." backTo="/app">
+      <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
+        <section className="rounded-[2rem] border border-white/70 bg-white/80 p-6 shadow-[0_18px_40px_rgba(15,23,42,0.06)] backdrop-blur-md">
+          <p className="text-[10px] font-bold uppercase tracking-[0.32em] text-slate-500">Профиль</p>
+          <h2 className="mt-3 text-3xl font-black tracking-[-0.04em] text-slate-950">{user?.login ?? '—'}</h2>
+          <div className="mt-6 space-y-3 text-sm leading-7 text-slate-600">
+            <p>
+              Роль:{' '}
+              <span className="font-semibold text-slate-950">
+                {user?.role ? ROLE_LABEL_RU[user.role] ?? user.role : '—'}
+              </span>
+            </p>
+            <p>
+              Компания:{' '}
+              <span className="font-semibold text-slate-950">{user?.companyName ?? '—'}</span>
+            </p>
+            <p>
+              Права:{' '}
+              <span className="font-semibold text-slate-950">
+                {user ? formatPermissions(user.permissions) : '—'}
+              </span>
+            </p>
           </div>
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <h1 className="font-['Clash_Grotesk'] text-3xl font-bold uppercase leading-[0.95] tracking-tight text-[#EBDCC4] md:text-4xl">
-                {user?.login ?? '—'}
-              </h1>
-              <p className="mt-4 text-sm font-light leading-relaxed text-[#B6A596]">
-                Роль:{' '}
-                <span className="font-medium text-[#EBDCC4]">
-                  {user?.role ? ROLE_LABEL_RU[user.role] ?? user.role : '—'}
-                </span>
-              </p>
-              <p className="mt-1 text-sm font-light leading-relaxed text-[#B6A596]">
-                Компания:{' '}
-                <span className="font-medium text-[#EBDCC4]">{user?.companyName ?? '—'}</span>
-              </p>
-              <p className="mt-1 text-sm font-light leading-relaxed text-[#B6A596]">
-                Права:{' '}
-                <span className="font-medium text-[#EBDCC4]">
-                  {user ? formatPermissions(user.permissions) : '—'}
-                </span>
-              </p>
-            </div>
+          <div className="mt-8 flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
               onClick={() => navigate('/app')}
-              className="group relative flex min-h-[52px] shrink-0 items-center justify-center gap-2 self-start overflow-hidden rounded-[4px] border border-[#66473B] bg-[#181818] px-4 py-3 font-['Clash_Grotesk'] text-[11px] font-bold uppercase tracking-[0.18em] text-[#EBDCC4] transition-colors hover:bg-[#35211A] sm:min-w-[11rem]"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-slate-950 px-5 text-sm font-bold text-white transition hover:bg-slate-800"
             >
-              <span
-                className="absolute left-0 top-0 h-full w-px bg-[#DC9F85] opacity-0 transition-opacity group-hover:opacity-100 sm:w-[3px]"
-                aria-hidden
-              />
-              <Warehouse className="h-4 w-4 text-[#DC9F85]" strokeWidth={1.75} />
-              В заведение
+              <Warehouse className="h-4 w-4" strokeWidth={1.75} />
+              В склад
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-rose-200 bg-white px-5 text-sm font-bold text-rose-600 transition hover:bg-rose-50"
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.75} />
+              Выйти
             </button>
           </div>
-        </header>
+        </section>
 
-        <div className="mx-auto h-px w-full max-w-2xl bg-[#35211A]" aria-hidden />
-
-        <section className="mt-10" aria-labelledby="password-heading">
-          <div className="mb-6 flex items-center gap-4">
-            <div className="h-px w-6 bg-[#DC9F85]" aria-hidden />
-            <span className="text-[10px] font-medium uppercase tracking-[0.3em] text-[#B6A596] md:text-xs">
-              Безопасность
-            </span>
-          </div>
-          <h2
-            id="password-heading"
-            className="font-['Clash_Grotesk'] text-xl font-bold uppercase leading-tight tracking-tight text-[#EBDCC4] md:text-2xl"
-          >
-            Обновить пароль
-          </h2>
-          <p className="mt-3 max-w-lg text-sm font-light leading-relaxed text-[#B6A596]">
+        <section className="rounded-[2rem] border border-white/70 bg-white/80 p-6 shadow-[0_18px_40px_rgba(15,23,42,0.06)] backdrop-blur-md">
+          <p className="text-[10px] font-bold uppercase tracking-[0.32em] text-slate-500">Безопасность</p>
+          <h2 className="mt-3 text-2xl font-black tracking-[-0.04em] text-slate-950">Обновить пароль</h2>
+          <p className="mt-3 max-w-lg text-sm leading-7 text-slate-600">
             Введите текущий пароль и новый. После сохранения используйте новый пароль при входе.
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5 rounded-[4px] border border-[#66473B] bg-[#181818]/80 p-6 backdrop-blur-sm md:p-8">
-            <div className="mb-2 flex items-center gap-2 rounded-[4px] border border-[#35211A] bg-[#141414] px-3 py-2">
-              <User className="h-4 w-4 shrink-0 text-[#66473B]" strokeWidth={1.5} />
-              <span className="text-[11px] font-normal text-[#B6A596]">
+          <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+            <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2">
+              <User className="h-4 w-4 shrink-0 text-sky-700" strokeWidth={1.5} />
+              <span className="text-[11px] font-normal text-slate-600">
                 Сессия активна. Пароль хранится в зашифрованном виде на сервере.
               </span>
             </div>
-
             <div>
               <label htmlFor="current-password" className={labelClass}>
                 Текущий пароль
@@ -207,20 +176,18 @@ const Account = () => {
                 required
               />
             </div>
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={loading}
-                className="min-h-[48px] w-full border-0 px-6 py-3 text-xs font-bold uppercase tracking-[0.15em] transition-opacity disabled:opacity-50"
-                style={{ backgroundColor: '#DC9F85', color: '#181818' }}
-              >
-                {loading ? 'Сохраняем…' : 'Сохранить'}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="min-h-12 w-full rounded-full border-0 px-6 py-3 text-xs font-bold uppercase tracking-[0.15em] text-white transition-opacity disabled:opacity-50"
+              style={{ backgroundColor: '#0f172a' }}
+            >
+              {loading ? 'Сохраняем…' : 'Сохранить'}
+            </button>
           </form>
         </section>
-      </main>
-    </div>
+      </div>
+    </PageShell>
   );
 };
 

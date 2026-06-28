@@ -1,17 +1,17 @@
 import { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuthStore } from '@/store/authStore';
+import { canUser, type Permission, useAuthStore } from '@/store/authStore';
 import { Loader2 } from 'lucide-react';
 
-export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
+export const ProtectedRoute = ({ children, permission }: { children: React.ReactNode; permission?: Permission }) => {
   const location = useLocation();
   const ready = useAuthStore((s) => s.ready);
   const user = useAuthStore((s) => s.user);
   const hydrate = useAuthStore((s) => s.hydrate);
 
   useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
+    if (!ready) void hydrate();
+  }, [hydrate, ready]);
 
   if (!ready) {
     return (
@@ -24,6 +24,14 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 
   if (!user) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  if (user.role === 'admin' && location.pathname === '/app') {
+    return <Navigate to="/admin" replace />;
+  }
+
+  if (permission && !canUser(user, permission)) {
+    return <Navigate to="/account" replace />;
   }
 
   return <>{children}</>;

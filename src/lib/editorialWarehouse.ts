@@ -1,56 +1,55 @@
 import { cn } from '@/lib/utils';
 
-/** Склад /app в стиле приветственной страницы (matte editorial) */
+/** Склад /app в стиле лендинга и светлого редакционного интерфейса */
 export const EW = {
-  shell: 'relative h-screen w-screen overflow-hidden bg-[#181818]',
+  shell:
+    'relative h-[100dvh] w-screen overflow-hidden bg-[radial-gradient(circle_at_top_left,_rgba(29,78,216,0.12),_transparent_35%),linear-gradient(180deg,#f7f9fc_0%,#edf2f8_100%)] text-slate-900',
   brandBar:
-    'flex items-center gap-2 rounded-[4px] border border-[#66473B] bg-[#181818]/95 backdrop-blur-md px-3 py-2',
+    'flex items-center gap-2 rounded-2xl border border-white/70 bg-white/80 backdrop-blur-md px-3 py-2 shadow-[0_10px_32px_rgba(15,23,42,0.05)]',
   brandTitle:
-    "font-['Clash_Grotesk'] text-[11px] font-bold uppercase tracking-[0.14em] text-[#EBDCC4] sm:text-xs",
+    "font-['Inter'] text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-950 sm:text-xs",
   actionsBar:
-    'hidden min-w-0 max-w-full flex-wrap items-center justify-end gap-1 rounded-[4px] border border-[#66473B] bg-[#181818]/95 backdrop-blur-md px-1.5 py-1 sm:flex',
-  iconBrand: 'h-5 w-5 text-[#DC9F85]',
-  iconRole: 'h-4 w-4 shrink-0 text-[#B6A596]',
-  textUser: "max-w-[8rem] truncate font-['General_Sans'] text-[11px] text-[#EBDCC4]",
-  btn: "inline-flex h-8 items-center gap-1 rounded-[4px] border border-transparent px-2 font-['General_Sans'] text-[11px] font-medium text-[#B6A596] transition-colors hover:bg-[#35211A] hover:text-[#EBDCC4]",
-  btnActive: 'bg-[#35211A] text-[#EBDCC4]',
-  btnMuted: 'text-[#66473B] hover:bg-[#35211A] hover:text-[#B6A596]',
+    'hidden min-w-0 max-w-full flex-wrap items-center justify-end gap-1 rounded-2xl border border-white/70 bg-white/80 backdrop-blur-md px-1.5 py-1 shadow-[0_10px_32px_rgba(15,23,42,0.05)] sm:flex',
+  iconBrand: 'h-5 w-5 text-sky-700',
+  iconRole: 'h-4 w-4 shrink-0 text-slate-500',
+  textUser: "max-w-[8rem] truncate font-['Inter'] text-[11px] text-slate-800",
+  btn: "inline-flex h-8 items-center gap-1 rounded-2xl border border-transparent px-2 font-['Inter'] text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-950",
+  btnActive: 'bg-slate-950 text-white',
+  btnMuted: 'text-slate-400 hover:bg-slate-100 hover:text-slate-600',
   menuTrigger:
-    'inline-flex h-9 w-9 items-center justify-center rounded-[4px] border border-[#66473B] bg-[#181818]/95 text-[#EBDCC4] backdrop-blur-md hover:bg-[#35211A]',
+    'inline-flex h-9 w-9 items-center justify-center rounded-2xl border border-white/70 bg-white/80 text-slate-700 backdrop-blur-md hover:bg-slate-50 shadow-[0_10px_32px_rgba(15,23,42,0.05)]',
   dropdown:
-    "w-56 border border-[#66473B] bg-[#181818] font-['General_Sans'] text-[11px] text-[#EBDCC4]",
-  dropdownLabel: "flex items-center gap-2 font-['General_Sans'] text-[11px] text-[#B6A596]",
-  dropdownItem: "font-['General_Sans'] text-[11px] text-[#EBDCC4] focus:bg-[#35211A] focus:text-[#EBDCC4]",
+    "w-56 border border-slate-200 bg-white/95 font-['Inter'] text-[11px] text-slate-900 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-md",
+  dropdownLabel: "flex items-center gap-2 font-['Inter'] text-[11px] text-slate-500",
+  dropdownItem: "font-['Inter'] text-[11px] text-slate-700 focus:bg-slate-100 focus:text-slate-950",
   dropdownDestructive:
-    "font-['General_Sans'] text-[11px] text-[#DC9F85] focus:bg-[#35211A] focus:text-[#EBDCC4]",
-  hint: "pointer-events-none fixed bottom-24 left-1/2 z-[15] max-w-[min(92vw,28rem)] -translate-x-1/2 rounded-[4px] border border-[#66473B] bg-[#181818]/95 px-4 py-2 text-center font-['General_Sans'] text-[11px] text-[#B6A596] backdrop-blur-md sm:bottom-28",
-  hintAccent: 'font-semibold text-[#DC9F85]',
+    "font-['Inter'] text-[11px] text-rose-600 focus:bg-rose-50 focus:text-rose-700",
+  hint: "pointer-events-none fixed bottom-24 left-1/2 z-[15] max-w-[min(92vw,28rem)] -translate-x-1/2 rounded-2xl border border-white/70 bg-white/90 px-4 py-2 text-center font-['Inter'] text-[11px] text-slate-600 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-md sm:bottom-28",
+  hintAccent: 'font-semibold text-sky-700',
   panel:
-    'rounded-[4px] border border-[#66473B] bg-[#181818]/95 backdrop-blur-md shadow-none',
+    'rounded-2xl border border-white/70 bg-white/80 backdrop-blur-md shadow-[0_18px_40px_rgba(15,23,42,0.06)]',
   toolbarWrap:
-    'rounded-[4px] border border-[#66473B] bg-[#181818]/95 backdrop-blur-md shadow-none',
-  toolInactive: "text-[#B6A596] hover:bg-[#35211A] hover:text-[#EBDCC4]",
-  toolActive: 'bg-[#DC9F85] text-[#181818]',
-  help: "pointer-events-none absolute bottom-4 left-1/2 z-[12] max-w-xl -translate-x-1/2 rounded-[4px] border border-[#66473B] bg-[#181818]/90 px-4 py-2 backdrop-blur-sm",
-  helpText: "text-center font-['General_Sans'] text-[11px] text-[#B6A596]",
+    'rounded-2xl border border-white/70 bg-white/80 backdrop-blur-md shadow-[0_18px_40px_rgba(15,23,42,0.06)]',
+  toolInactive: "text-slate-600 hover:bg-slate-100 hover:text-slate-950",
+  toolActive: 'bg-slate-950 text-white',
+  help: "pointer-events-none absolute bottom-4 left-1/2 z-[12] max-w-xl -translate-x-1/2 rounded-2xl border border-white/70 bg-white/90 px-4 py-2 backdrop-blur-md shadow-[0_18px_40px_rgba(15,23,42,0.08)]",
+  helpText: "text-center font-['Inter'] text-[11px] text-slate-600",
 } as const;
 
 /** Те же токены, что Home.tsx (BG / ACCENT / BORDER / DIVIDER) — для Canvas и мешей */
 export const EW_SCENE = {
-  canvasBg: '#181818',
-  /** Сине-серая плитка пола */
-  floor: '#252b3d',
-  gridCell: '#2c3648',
-  gridSection: '#3d4d6e',
-  hemisphereSky: '#c9b8ad',
-  hemisphereGround: '#1a1f28',
-  lightKey: '#fff5f0',
-  lightFill: '#DC9F85',
-  lightRim: '#B6A596',
-  routeLine: '#DC9F85',
-  routeWarn: '#eab308',
-  /** Ноги вирт. сотрудников — не холодный синий, а DIVIDER-подобный */
-  workerLeg: '#35211A',
+  canvasBg: '#edf2f8',
+  floor: '#dfe7f3',
+  gridCell: '#d1dae9',
+  gridSection: '#aac0e8',
+  hemisphereSky: '#f8fafc',
+  hemisphereGround: '#dfe7f3',
+  lightKey: '#ffffff',
+  lightFill: '#2563eb',
+  lightRim: '#60a5fa',
+  routeLine: '#2563eb',
+  routeWarn: '#f59e0b',
+  workerLeg: '#475569',
 } as const;
 
 export function ewBarBtn(active?: boolean, muted?: boolean) {

@@ -6,6 +6,7 @@ import {
   type WarehouseItem,
   type Shelf,
   type Pallet,
+  type Box,
   type QrEmbeddedItem,
 } from '@/store/warehouseStore';
 import {
@@ -54,11 +55,18 @@ function formatPalletPlace(
 }
 
 function itemLocationLabel(item: WarehouseItem, shelves: Shelf[], pallets: Pallet[]) {
+  if (!item.palletId && !item.boxId && item.groundPosition) return 'Зона хранения · на полу';
   const pallet = pallets.find((p) => p.id === item.palletId);
   if (!pallet) return 'Не на складе';
   const shelf = shelves.find((s) => s.id === pallet.shelfId);
   const sn = shelf?.name ?? 'Стеллаж';
   return formatPalletPlace(sn, pallet.shelfLevel, pallet.position, pallet.name);
+}
+
+function boxLocationLabel(box: Box, shelves: Shelf[]) {
+  if (!box.shelfId) return 'Зона хранения · на полу';
+  const shelf = shelves.find((s) => s.id === box.shelfId);
+  return `${shelf?.name ?? 'Стеллаж'} · ярус ${box.shelfLevel + 1} · ячейка ${box.position + 1}`;
 }
 
 interface ScanQrModalProps {
@@ -68,6 +76,7 @@ interface ScanQrModalProps {
 
 export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
   const items = useWarehouseStore((s) => s.items);
+  const boxes = useWarehouseStore((s) => s.boxes);
   const shelves = useWarehouseStore((s) => s.shelves);
   const pallets = useWarehouseStore((s) => s.pallets);
   const moveItemToPallet = useWarehouseStore((s) => s.moveItemToPallet);
@@ -77,6 +86,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
 
   const [phase, setPhase] = useState<Phase>('scan');
   const [resolvedItemId, setResolvedItemId] = useState<string | null>(null);
+  const [resolvedBoxId, setResolvedBoxId] = useState<string | null>(null);
   /** Данные из JSON QR, если товара ещё нет в локальном списке — всё равно показываем карточку */
   const [embeddedOnly, setEmbeddedOnly] = useState<QrEmbeddedItem | null>(null);
   const [manualRaw, setManualRaw] = useState('');
@@ -94,6 +104,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
     scanHandledRef.current = false;
     setPhase('scan');
     setResolvedItemId(null);
+    setResolvedBoxId(null);
     setEmbeddedOnly(null);
     setManualRaw('');
     setCameraNote(null);
@@ -115,6 +126,10 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
     () => (resolvedItemId ? items.find((i) => i.id === resolvedItemId) ?? null : null),
     [items, resolvedItemId],
   );
+  const resolvedBox = useMemo(
+    () => (resolvedBoxId ? boxes.find((b) => b.id === resolvedBoxId) ?? null : null),
+    [boxes, resolvedBoxId],
+  );
 
   const applyDecoded = useCallback(
     (text: string) => {
@@ -133,10 +148,11 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         toast.error('Это черновик — сначала закрепите товар на палете');
         return;
       }
-      const found = items.find((i) => i.id === parsed.id);
+      const found = items.find((i) => i.id === parsed.id || i.name === parsed.id);
       if (found) {
         setEmbeddedOnly(null);
         setResolvedItemId(parsed.id);
+        setResolvedBoxId(null);
         selectItem(parsed.id);
         setNavigationTargetFromItem(parsed.id);
         setPhase('result');
@@ -148,14 +164,31 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         }
         return;
       }
+      const foundBox = boxes.find((b) => b.id === parsed.id || b.name === parsed.id);
+      if (foundBox) {
+        setEmbeddedOnly(null);
+        setResolvedItemId(null);
+        setResolvedBoxId(foundBox.id);
+        selectItem(foundBox.id, 'box');
+        setNavigationTargetFromItem(foundBox.id, 'box');
+        setPhase('result');
+        toast.success('Коробка найдена');
+        if (!useWarehouseStore.getState().navigationUserPosition) {
+          toast.info('Укажите на полу своё местоположение (кнопка «Где я»), чтобы увидеть маршрут к коробке.', {
+            duration: 5500,
+          });
+        }
+        return;
+      }
       setResolvedItemId(null);
+      setResolvedBoxId(null);
       setEmbeddedOnly(parsed.embedded);
       setNavigationTargetFromItem(null);
       selectItem(null);
       setPhase('result');
       toast.info('Данные из QR: товар не найден в текущем списке склада', { duration: 4500 });
     },
-    [items, selectItem, setNavigationTargetFromItem],
+    [boxes, items, selectItem, setNavigationTargetFromItem],
   );
 
   const applyDecodedFromImage = useCallback(
@@ -308,10 +341,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
       setCameraReady(false);
       if (startTimer) clearTimeout(startTimer);
       if (!cam) return;
-      cam
-        .stop()
-        .then(() => cam?.clear())
-        .catch(() => {});
+      (async () => { try { await cam?.stop() } catch {} try { await cam?.clear() } catch {} })();
     };
   }, [open, phase, applyDecoded, readerId]);
 
@@ -355,21 +385,21 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
   return (
     <>
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-        <DialogContent className="sm:max-w-lg bg-card/95 backdrop-blur-lg border-primary/20 max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="font-mono text-xl flex items-center gap-2">
+        <DialogContent className="h-[100dvh] w-screen max-w-none overflow-y-auto overflow-x-hidden rounded-none border-0 bg-card/95 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] backdrop-blur-lg sm:bottom-auto sm:left-[50%] sm:h-auto sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:rounded-2xl sm:border sm:border-primary/20 sm:p-6 sm:max-h-[90vh] sm:overflow-y-auto">
+          <DialogHeader className="space-y-2">
+            <DialogTitle className="flex items-center gap-2 text-xl font-mono">
               <ScanLine className="w-5 h-5 text-primary" />
               Сканировать QR
             </DialogTitle>
-            <DialogDescription className="text-muted-foreground">
+            <DialogDescription className="text-sm text-muted-foreground">
               {phase === 'scan'
-                ? 'Камера, вставка с буфера или USB-сканер. После чтения кода откроется карточка товара.'
-                : 'Карточка найденного товара — размещение, забрать со склада или новое сканирование.'}
+                ? 'Камера, фото или USB-сканер. Наведите QR целиком в рамку.'
+                : 'Карточка товара, его место и быстрые действия.'}
             </DialogDescription>
           </DialogHeader>
 
           {phase === 'scan' && (
-            <div className="space-y-4">
+            <div className="flex min-h-[calc(100dvh-8rem)] flex-col gap-4 sm:min-h-0">
               <div
                 id={FILE_SCAN_HOST_ID}
                 className="fixed left-0 top-0 h-px w-px overflow-hidden opacity-0 pointer-events-none"
@@ -377,17 +407,33 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
               />
               <div
                 id={readerId}
-                className="w-full min-h-[min(55vh,320px)] max-h-[55vh] aspect-square rounded-lg border border-border bg-black/40 overflow-hidden"
+                className="w-full flex-1 min-h-[56svh] rounded-2xl border border-border bg-black/40 overflow-hidden sm:min-h-[min(55vh,320px)] sm:flex-none"
               />
+              <div className="grid gap-2 min-[390px]:grid-cols-2">
+                <Button type="button" variant="outline" className="h-11 w-full font-mono text-xs sm:h-10" onClick={() => fileInputRef.current?.click()}>
+                  <ImagePlus className="mr-2 h-4 w-4" />
+                  Фото QR
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-11 w-full font-mono text-xs sm:h-10"
+                  onClick={handleManualApply}
+                >
+                  Распознать текст
+                </Button>
+              </div>
               {cameraReady && !cameraNote && (
-                <p className="text-xs text-emerald-600/90 font-mono leading-snug">
-                  Камера запущена — наведите QR целиком в рамку, подождите фокус.
+                <p className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700 font-mono leading-snug">
+                  Камера запущена. Наведите QR в центр экрана.
                 </p>
               )}
               {cameraNote && (
-                <p className="text-xs text-amber-500 font-mono leading-snug">{cameraNote}</p>
+                <p className="rounded-2xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 font-mono leading-snug">
+                  {cameraNote}
+                </p>
               )}
-              <div className="space-y-2">
+              <div className="space-y-2 rounded-2xl border border-border bg-background/80 p-3">
                 <Label htmlFor="scan-manual" className="text-xs font-mono">
                   Вручную / сканер в это поле
                 </Label>
@@ -401,13 +447,10 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                       handleManualApply();
                     }
                   }}
-                  className="font-mono text-xs min-h-[72px]"
-                  placeholder='Вставьте JSON из QR или направьте сканер сюда и нажмите Enter…'
+                  className="min-h-[96px] font-mono text-sm"
+                  placeholder='Вставьте JSON из QR или наведите USB-сканер сюда…'
                 />
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="secondary" size="sm" className="font-mono" onClick={handleManualApply}>
-                    Распознать
-                  </Button>
+                <div className="flex flex-wrap gap-2 sm:hidden">
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -415,22 +458,58 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                     className="hidden"
                     onChange={handleQrImagePick}
                   />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="font-mono"
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <ImagePlus className="w-3.5 h-3.5 mr-1" />
-                    Фото QR
-                  </Button>
                 </div>
               </div>
             </div>
           )}
 
-          {phase === 'result' && embeddedOnly && !resolvedItem && (
+          {phase === 'result' && resolvedBox && (
+            <div className="space-y-4">
+              <Card className="overflow-hidden border-primary/25 bg-card shadow-md">
+                <CardHeader className="pb-3">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/10">
+                      <Package className="h-7 w-7 text-primary" />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <CardTitle className="font-mono text-lg leading-tight tracking-tight">
+                        {resolvedBox.name}
+                      </CardTitle>
+                      <CardDescription className="break-all font-mono text-[11px]">
+                        id: {resolvedBox.id}
+                      </CardDescription>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3 pt-0">
+                  <p className="flex items-start gap-2 text-xs text-muted-foreground">
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary/80" />
+                    <span className="leading-snug">{boxLocationLabel(resolvedBox, shelves)}</span>
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 rounded-md border border-border/60 bg-background/60 p-2 min-[390px]:grid-cols-3">
+                    <div className="text-center">
+                      <p className="font-mono text-[10px] text-muted-foreground">Шир., мм</p>
+                      <p className="font-mono text-sm font-medium">{Math.round(resolvedBox.sizeW * 1000)}</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="font-mono text-[10px] text-muted-foreground">Глуб., мм</p>
+                      <p className="font-mono text-sm font-medium">{Math.round(resolvedBox.sizeD * 1000)}</p>
+                    </div>
+                    <div className="text-center">
+                      <p className="font-mono text-[10px] text-muted-foreground">Выс., мм</p>
+                      <p className="font-mono text-sm font-medium">{Math.round(resolvedBox.sizeH * 1000)}</p>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Button variant="outline" className="w-full font-mono text-xs" onClick={() => handleDialogOpenChange(false)}>
+                Закрыть
+              </Button>
+            </div>
+          )}
+
+          {phase === 'result' && embeddedOnly && !resolvedItem && !resolvedBox && (
             <div className="space-y-4">
               <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-100 font-mono leading-snug">
                 Товар с таким id нет в загруженном списке склада — ниже данные из отсканированного QR.
@@ -467,7 +546,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                       </p>
                     </div>
                   ) : null}
-                  <div className="grid grid-cols-3 gap-2 rounded-md border border-border/60 bg-background/60 p-2">
+                  <div className="grid grid-cols-1 gap-2 rounded-md border border-border/60 bg-background/60 p-2 min-[390px]:grid-cols-3">
                     <div className="text-center">
                       <p className="text-[10px] font-mono text-muted-foreground">Шир., мм</p>
                       <p className="font-mono text-sm font-medium">{embeddedOnly.widthMm}</p>
@@ -488,7 +567,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                   )}
                 </CardContent>
               </Card>
-              <Button type="button" variant="ghost" size="sm" className="w-full font-mono" onClick={reset}>
+              <Button type="button" variant="ghost" size="sm" className="w-full h-11 font-mono" onClick={reset}>
                 Новое сканирование
               </Button>
             </div>
@@ -527,7 +606,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                       </p>
                     </div>
                   ) : null}
-                  <div className="grid grid-cols-3 gap-2 rounded-md border border-border/60 bg-background/60 p-2">
+                  <div className="grid grid-cols-1 gap-2 rounded-md border border-border/60 bg-background/60 p-2 min-[390px]:grid-cols-3">
                     <div className="text-center">
                       <p className="text-[10px] font-mono text-muted-foreground">Шир., мм</p>
                       <p className="font-mono text-sm font-medium">{Math.round(resolvedItem.sizeW * 1000)}</p>
@@ -563,7 +642,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button type="button" size="sm" className="w-full font-mono gap-2" onClick={handlePlace}>
+                <Button type="button" size="sm" className="w-full h-11 font-mono gap-2" onClick={handlePlace}>
                   <Package className="w-4 h-4" />
                   Поставить на выбранное место
                 </Button>
@@ -572,14 +651,14 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
               <Button
                 type="button"
                 variant="outline"
-                className="w-full font-mono gap-2 border-destructive/40 text-destructive hover:bg-destructive/10"
+                className="w-full h-11 font-mono gap-2 border-destructive/40 text-destructive hover:bg-destructive/10"
                 onClick={() => setRemoveConfirmOpen(true)}
               >
                 <LogOut className="w-4 h-4" />
                 Забрать со склада
               </Button>
 
-              <Button type="button" variant="ghost" size="sm" className="w-full font-mono" onClick={reset}>
+              <Button type="button" variant="ghost" size="sm" className="w-full h-11 font-mono" onClick={reset}>
                 Новое сканирование
               </Button>
             </div>

@@ -15,10 +15,22 @@ export const PALLET_SLOT_X = USABLE_BEAM_M / MAX_PALLETS_PER_LEVEL;
 /** Габарит 1200 мм перпендикулярно ряду (глубина стеллажа по проходу) */
 export const PALLET_DEPTH_M = 1.2;
 export const PALLET_H = 0.145;
+export const MIN_PALLET_SIZE_M = 0.3;
+export const MAX_PALLET_WIDTH_M = 12;
+export const MAX_PALLET_DEPTH_M = 2.4;
+export const MIN_PALLET_HEIGHT_M = 0.08;
+export const MAX_PALLET_HEIGHT_M = 0.5;
 
 /** Legacy EUR для подписей; в ряду визуально используем PALLET_SLOT_X × PALLET_DEPTH_M */
 export const PALLET_W = PALLET_SLOT_X;
 export const PALLET_D = PALLET_DEPTH_M;
+
+export const MIN_SHELF_LENGTH_M = 1.2;
+export const MAX_SHELF_LENGTH_M = 12;
+export const MIN_SHELF_DEPTH_M = 0.6;
+export const MAX_SHELF_DEPTH_M = 2.4;
+export const MIN_SHELF_TOTAL_HEIGHT_M = 0.8;
+export const MAX_SHELF_TOTAL_HEIGHT_M = 12;
 
 export const MAX_ITEMS_PER_LAYER = 12;
 /** Слои на палете: индексы 0 … MAX_LAYERS_PER_PALLET - 1 (всего 15 слоёв) */
@@ -47,38 +59,83 @@ export interface Pallet {
   id: string;
   name: string;
   shelfId: string;
+  roomId?: string;
+  floorIndex?: number;
   shelfLevel: number;
   position: number;
+  condition?: 'normal' | 'damaged';
+  sizeW?: number;
+  sizeD?: number;
+  sizeH?: number;
 }
+
+export interface Box {
+  id: string;
+  name: string;
+  shelfId: string | null;
+  roomId?: string;
+  floorIndex?: number;
+  shelfLevel: number;
+  position: number;
+  groundPosition?: [number, number] | null;
+  sizeW: number;
+  sizeD: number;
+  sizeH: number;
+  color: string;
+  condition?: 'normal' | 'damaged';
+  /** Если коробка стоит на палете */
+  parentPalletId: string | null;
+}
+
+export type WarehouseItemKind = 'product' | 'coil';
 
 export interface WarehouseItem {
   id: string;
   name: string;
   description: string;
   color: string;
-  /** Габариты в метрах (длина вдоль X паллеты × глубина Z × высота Y) */
+  kind?: WarehouseItemKind;
+  coilStackId?: string | null;
+  /** Габариты в метрах */
   sizeW: number;
   sizeD: number;
   sizeH: number;
-  /** Вес товара (кг) для расчёта нагрузки, 0 = неизвестно/не задано */
   weightKg: number;
-  palletId: string;
+  /** Может лежать на палете, в коробке, прямо на стеллаже или на полу */
+  palletId: string | null;
+  boxId: string | null;
+  shelfId?: string | null;
+  shelfLevel?: number;
+  shelfSlot?: number;
+  roomId?: string;
+  floorIndex?: number;
+  groundPosition?: [number, number] | null;
   layer: number;
   position: number;
+  quantity?: number;
+  createdAt?: string;
 }
 
 export interface Shelf {
   id: string;
   name: string;
+  roomId?: string;
+  floorIndex?: number;
   position: [number, number, number];
   rotation: number;
   /** Сколько горизонтальных ярусов (балок), на которые можно ставить палеты — индексы 0 … beamTiers-1 */
   beamTiers: number;
   /** Высота между ярусами, м */
   levelHeight: number;
+  /** Индивидуальная высота каждого яруса, м. Если нет - используется levelHeight. */
+  levelHeights?: number[];
+  /** Индивидуальная грузоподъёмность каждого яруса, кг. Если нет - используется rackType. */
+  levelLoadLimitsKg?: number[];
   rackType: RackType;
-  /** Длина балки (по умолчанию 3.5 м) */
+  /** Длина стеллажа/балки по оси ряда палет, м */
   width: number;
+  /** Глубина стеллажа по проходу, м */
+  depth: number;
 }
 
 /** Зона пола (прямоугольник в плоскости XZ), м */
@@ -86,18 +143,112 @@ export type FloorZoneKind = 'storage' | 'packing' | 'loading' | 'free';
 
 export interface FloorZone {
   id: string;
+  name?: string;
   kind: FloorZoneKind;
+  roomId?: string;
+  floorIndex?: number;
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
 }
 
+export type WarehouseObjectType = 'item' | 'box' | 'pallet' | 'shelf' | 'zone';
+
+export interface WarehouseFloorPlan {
+  width: number;
+  depth: number;
+  centerX: number;
+  centerZ: number;
+}
+
+export type WarehouseSceneObjectKind =
+  | 'wall'
+  | 'curb'
+  | 'stairs'
+  | 'tree'
+  | 'entrance'
+  | 'exit'
+  | 'gate'
+  | 'door'
+  | 'window'
+  | 'column'
+  | 'fence'
+  | 'barrier'
+  | 'ramp'
+  | 'elevator'
+  | 'office'
+  | 'checkpoint'
+  | 'fire_extinguisher'
+  | 'charging_station'
+  | 'sign';
+
+export interface WarehouseRoom {
+  id: string;
+  name: string;
+  floors: number;
+}
+
+export interface WarehouseSceneObject {
+  id: string;
+  kind: WarehouseSceneObjectKind;
+  name: string;
+  roomId: string;
+  floorIndex: number;
+  position: [number, number, number];
+  rotation: number;
+  scale: [number, number, number];
+}
+
+export const SCENE_OBJECT_LABELS: Record<WarehouseSceneObjectKind, string> = {
+  wall: 'Стена',
+  curb: 'Бордюр',
+  stairs: 'Лестница',
+  tree: 'Дерево',
+  entrance: 'Вход',
+  exit: 'Выход',
+  gate: 'Ворота',
+  door: 'Дверь',
+  window: 'Окно',
+  column: 'Колонна',
+  fence: 'Ограждение',
+  barrier: 'Шлагбаум',
+  ramp: 'Пандус',
+  elevator: 'Лифт',
+  office: 'Офис',
+  checkpoint: 'КПП',
+  fire_extinguisher: 'Огнетушитель',
+  charging_station: 'Зарядка',
+  sign: 'Знак',
+};
+
+export const SCENE_OBJECT_KINDS: WarehouseSceneObjectKind[] = [
+  'wall',
+  'curb',
+  'stairs',
+  'tree',
+  'entrance',
+  'exit',
+  'gate',
+  'door',
+  'window',
+  'column',
+  'fence',
+  'barrier',
+  'ramp',
+  'elevator',
+  'office',
+  'checkpoint',
+  'fire_extinguisher',
+  'charging_station',
+  'sign',
+];
+
 export const FLOOR_ZONE_LABELS: Record<FloorZoneKind, string> = {
-  storage: 'Складская',
-  packing: 'Упаковочная',
-  loading: 'Погрузочная',
-  free: 'Свободная',
+  storage: 'Хранение',
+  packing: 'Сборка',
+  loading: 'Отгрузка',
+  free: 'Проход',
 };
 
 /** Полупрозрачная заливка зон на полу (Three.js) */
@@ -111,15 +262,21 @@ export const FLOOR_ZONE_COLORS: Record<FloorZoneKind, string> = {
 export interface WarehouseSnapshot {
   shelves: Shelf[];
   pallets: Pallet[];
+  boxes: Box[];
   items: WarehouseItem[];
   layerAddTargetByPallet: Record<string, number>;
   nextId: number;
   pendingItemDims?: { sizeW: number; sizeD: number; sizeH: number } | null;
   floorZones?: FloorZone[];
+  floorPlan?: WarehouseFloorPlan | null;
+  rooms?: WarehouseRoom[];
+  activeRoomId?: string | null;
+  activeFloorIndex?: number | null;
+  sceneObjects?: WarehouseSceneObject[];
   gpsHome?: [number, number] | null;
 }
 
-type Tool = 'select' | 'shelf' | 'pallet' | 'item' | 'delete' | 'zone';
+type Tool = 'select' | 'shelf' | 'pallet' | 'box' | 'item' | 'coil' | 'delete' | 'zone' | 'sceneObject';
 
 /** Обзор: фиксированный ракурс на весь склад. Свободный: OrbitControls (вращение, зум). */
 export type CameraViewMode = 'overview' | 'free';
@@ -127,8 +284,9 @@ export type CameraViewMode = 'overview' | 'free';
 interface WarehouseState {
   shelves: Shelf[];
   pallets: Pallet[];
+  boxes: Box[];
   items: WarehouseItem[];
-  /** Следующие добавления на палету идут на указанный слой (0-based), пока слой не заполнен или не сброшено */
+  /** Следующие добавления на палету/коробку идут на указанный слой */
   layerAddTargetByPallet: Record<string, number>;
   selectedTool: Tool;
   /** Режим камеры 3D: обзор целиком или свободная навигация */
@@ -136,6 +294,10 @@ interface WarehouseState {
   setCameraViewMode: (mode: CameraViewMode) => void;
   selectedShelfId: string | null;
   selectedItemId: string | null;
+  selectedObjectType: WarehouseObjectType | null;
+  itemInfoOpen: boolean;
+  highlightedItemId: string | null;
+  highlightedObjectType: WarehouseObjectType | null;
   /** Мобильная нижняя панель «Панель склада» (drawer) — только UI, не в снимке БД */
   mobileInfoPanelOpen: boolean;
   setMobileInfoPanelOpen: (open: boolean) => void;
@@ -154,18 +316,38 @@ interface WarehouseState {
   closeAddItemDialog: () => void;
 
   addShelf: (position: [number, number, number]) => void;
+  updateShelfFields: (id: string, fields: Partial<Pick<Shelf, 'name'>>) => void;
   removeShelf: (id: string) => void;
   setShelfBeamTiers: (id: string, beamTiers: number) => void;
   setShelfLevelHeight: (id: string, levelHeightM: number) => void;
+  setShelfTierHeight: (id: string, tierIndex: number, levelHeightM: number) => void;
+  setShelfTierLoadLimit: (id: string, tierIndex: number, loadKg: number) => void;
+  setShelfWidth: (id: string, widthM: number) => void;
+  setShelfDepth: (id: string, depthM: number) => void;
+  setShelfTotalHeight: (id: string, totalHeightM: number) => void;
   setShelfRackType: (id: string, rackType: RackType) => void;
   addPallet: (shelfId: string, level: number) => void;
+  updatePalletFields: (id: string, fields: Partial<Pick<Pallet, 'name'>>) => void;
   removePallet: (id: string) => void;
+  setPalletSize: (id: string, dims: Partial<Pick<Pallet, 'sizeW' | 'sizeD' | 'sizeH'>>) => void;
+  setPalletCondition: (id: string, condition: 'normal' | 'damaged') => void;
+  setBoxCondition: (id: string, condition: 'normal' | 'damaged') => void;
+  updateBoxFields: (
+    id: string,
+    fields: Partial<Pick<Box, 'name' | 'sizeW' | 'sizeD' | 'sizeH' | 'color'>>,
+  ) => void;
+  addBox: (shelfId: string, level: number, parentPalletId?: string) => void;
+  addGroundBox: (position: [number, number]) => string | null;
+  addGroundItem: (position: [number, number], kind?: WarehouseItemKind) => string | null;
+  convertTechnicalGroundBoxToItem: (boxId: string) => string | null;
+  removeBox: (id: string) => void;
   addItem: (
-    palletId: string,
+    targetId: string, // palletId OR boxId
     name: string,
     color: string,
     description?: string,
     dimsOverride?: Partial<Pick<WarehouseItem, 'sizeW' | 'sizeD' | 'sizeH'>>,
+    isBox?: boolean,
   ) => string | null;
   updateItemFields: (
     id: string,
@@ -180,7 +362,8 @@ interface WarehouseState {
   moveItemToPallet: (itemId: string, targetPalletId: string) => boolean;
   setTool: (tool: Tool) => void;
   selectShelf: (id: string | null) => void;
-  selectItem: (id: string | null) => void;
+  selectItem: (id: string | null, type?: WarehouseObjectType) => void;
+  highlightItem: (id: string | null, type?: WarehouseObjectType) => void;
   rotateShelf: (id: string) => void;
   /** Режим: следующий клик по полу задаёт позицию «где я» для маршрута */
   userLocationPickMode: boolean;
@@ -190,7 +373,7 @@ interface WarehouseState {
   /** Проекция товара на пол (x, z) */
   navigationTargetPosition: [number, number] | null;
   setNavigationUserPosition: (pos: [number, number] | null) => void;
-  setNavigationTargetFromItem: (itemId: string | null) => void;
+  setNavigationTargetFromItem: (itemId: string | null, type?: WarehouseObjectType) => void;
   clearNavigationRoute: () => void;
   /** GPS: Привязка центра склада [0,0] к реальным координатам [lat, lng] */
   gpsHome: [number, number] | null;
@@ -199,11 +382,28 @@ interface WarehouseState {
   gpsCurrent: { lat: number; lng: number; accuracy: number } | null;
   setGpsCurrent: (lat: number, lng: number, accuracy: number) => void;
   floorZones: FloorZone[];
+  floorPlan: WarehouseFloorPlan;
+  rooms: WarehouseRoom[];
+  activeRoomId: string;
+  activeFloorIndex: number;
+  sceneObjects: WarehouseSceneObject[];
+  selectedSceneObjectKind: WarehouseSceneObjectKind;
+  setSelectedSceneObjectKind: (kind: WarehouseSceneObjectKind) => void;
+  addWarehouseRoom: () => void;
+  updateWarehouseRoom: (id: string, fields: Partial<Pick<WarehouseRoom, 'name' | 'floors'>>) => void;
+  setActiveWarehouseRoom: (id: string) => void;
+  setActiveFloorIndex: (floorIndex: number) => void;
+  addSceneObject: (position: [number, number]) => string | null;
+  removeSceneObject: (id: string) => void;
+  expandFloor: (direction: 'left' | 'right' | 'top' | 'bottom') => void;
   selectedZoneKind: FloorZoneKind;
   setSelectedZoneKind: (k: FloorZoneKind) => void;
   zoneDrawFirstCorner: [number, number] | null;
+  zoneDrawCurrentPoint: [number, number] | null;
   setZoneDrawFirstCorner: (corner: [number, number] | null) => void;
+  setZoneDrawCurrentPoint: (point: [number, number] | null) => void;
   addFloorZoneFromCorners: (a: [number, number], b: [number, number]) => void;
+  updateFloorZoneFields: (id: string, fields: Partial<Pick<FloorZone, 'name' | 'kind'>>) => void;
   removeFloorZone: (id: string) => void;
   applyServerSnapshot: (snap: WarehouseSnapshot) => void;
   resetWarehouse: () => void;
@@ -224,20 +424,32 @@ export function setNextIdCounter(n: number): void {
 export function buildWarehouseSnapshotFromState(state: {
   shelves: Shelf[];
   pallets: Pallet[];
+  boxes: Box[];
   items: WarehouseItem[];
   layerAddTargetByPallet: Record<string, number>;
   pendingItemDims: { sizeW: number; sizeD: number; sizeH: number };
   floorZones: FloorZone[];
+  floorPlan: WarehouseFloorPlan;
+  rooms: WarehouseRoom[];
+  activeRoomId: string;
+  activeFloorIndex: number;
+  sceneObjects: WarehouseSceneObject[];
   gpsHome: [number, number] | null;
 }): WarehouseSnapshot {
   return {
     shelves: state.shelves,
     pallets: state.pallets,
+    boxes: state.boxes,
     items: state.items,
     layerAddTargetByPallet: state.layerAddTargetByPallet,
     nextId: getNextIdCounterForPersistence(),
     pendingItemDims: state.pendingItemDims,
     floorZones: state.floorZones,
+    floorPlan: state.floorPlan,
+    rooms: state.rooms,
+    activeRoomId: state.activeRoomId,
+    activeFloorIndex: state.activeFloorIndex,
+    sceneObjects: state.sceneObjects,
     gpsHome: state.gpsHome,
   };
 }
@@ -258,8 +470,112 @@ function findSlot(existing: WarehouseItem[]): { layer: number; position: number 
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+const ONE_C_ID_PLACEHOLDER_RE = /^ID\s+из\s+1[СC]$/iu;
+export const DEFAULT_FLOOR_PLAN: WarehouseFloorPlan = { width: 40, depth: 40, centerX: 0, centerZ: 0 };
+const DEFAULT_ROOM: WarehouseRoom = { id: 'room_main', name: 'Основное помещение', floors: 1 };
+const FLOOR_EXPAND_STEP_M = 10;
+const scopePatch = (state: Pick<WarehouseState, 'activeRoomId' | 'activeFloorIndex'>) => ({
+  roomId: state.activeRoomId || DEFAULT_ROOM.id,
+  floorIndex: Math.max(0, Math.floor(Number(state.activeFloorIndex) || 0)),
+});
+const MIN_FLOOR_SIZE_M = 20;
+const MAX_FLOOR_SIZE_M = 160;
+export const DEFAULT_COIL_OUTER_DIAMETER_M = 0.9;
+export const DEFAULT_COIL_LENGTH_M = 1.2;
+
+function normalizeFloorPlan(raw: unknown): WarehouseFloorPlan {
+  const plan = raw && typeof raw === 'object' ? (raw as Partial<WarehouseFloorPlan>) : {};
+  return {
+    width: clamp(Number(plan.width) || DEFAULT_FLOOR_PLAN.width, MIN_FLOOR_SIZE_M, MAX_FLOOR_SIZE_M),
+    depth: clamp(Number(plan.depth) || DEFAULT_FLOOR_PLAN.depth, MIN_FLOOR_SIZE_M, MAX_FLOOR_SIZE_M),
+    centerX: Number.isFinite(Number(plan.centerX)) ? Number(plan.centerX) : DEFAULT_FLOOR_PLAN.centerX,
+    centerZ: Number.isFinite(Number(plan.centerZ)) ? Number(plan.centerZ) : DEFAULT_FLOOR_PLAN.centerZ,
+  };
+}
 
 // --- Layout helpers (used by mesh + размеры пресета) ---
+
+export function getShelfSlotCount(shelf: Pick<Shelf, 'width'>): number {
+  const usable = Math.max(PALLET_SLOT_X, shelf.width - 2 * BEAM_SIDE_MARGIN_M);
+  return Math.max(1, Math.floor(usable / PALLET_SLOT_X));
+}
+
+export function getShelfPalletSlotX(shelf: Pick<Shelf, 'width'>, slotIndex: number): number {
+  const slotCount = getShelfSlotCount(shelf);
+  const usable = Math.max(PALLET_SLOT_X, shelf.width - 2 * BEAM_SIDE_MARGIN_M);
+  const slotW = usable / slotCount;
+  return -shelf.width / 2 + BEAM_SIDE_MARGIN_M + slotW * slotIndex + slotW / 2;
+}
+
+export function buildShelfItemTargetId(shelfId: string, level: number, slot: number): string {
+  return `shelf:${encodeURIComponent(shelfId)}:${Math.max(0, Math.floor(Number(level) || 0))}:${Math.max(0, Math.floor(Number(slot) || 0))}`;
+}
+
+export function parseShelfItemTargetId(targetId: string): { shelfId: string; level: number; slot: number } | null {
+  const match = /^shelf:([^:]+):(\d+):(\d+)$/.exec(String(targetId || ''));
+  if (!match) return null;
+  return {
+    shelfId: decodeURIComponent(match[1]),
+    level: Math.max(0, Math.floor(Number(match[2]) || 0)),
+    slot: Math.max(0, Math.floor(Number(match[3]) || 0)),
+  };
+}
+
+export function getShelfPalletSlotWidth(shelf: Pick<Shelf, 'width'>): number {
+  const slotCount = getShelfSlotCount(shelf);
+  const usable = Math.max(PALLET_SLOT_X, shelf.width - 2 * BEAM_SIDE_MARGIN_M);
+  return usable / slotCount;
+}
+
+export function getPalletRenderSize(
+  pallet: Pick<Pallet, 'sizeW' | 'sizeD' | 'sizeH'> | null | undefined,
+  shelf?: Pick<Shelf, 'depth'>,
+  slotWidth = PALLET_SLOT_X,
+) {
+  const shelfDepth = shelf?.depth ?? PALLET_DEPTH_M;
+  return {
+    sizeW: clamp(Number(pallet?.sizeW) || slotWidth, MIN_PALLET_SIZE_M, MAX_PALLET_WIDTH_M),
+    sizeD: clamp(Number(pallet?.sizeD) || PALLET_DEPTH_M, MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, shelfDepth * 0.94)),
+    sizeH: clamp(Number(pallet?.sizeH) || PALLET_H, MIN_PALLET_HEIGHT_M, MAX_PALLET_HEIGHT_M),
+  };
+}
+
+export function normalizeShelfLevelHeights(shelf: Pick<Shelf, 'beamTiers' | 'levelHeight' | 'levelHeights'>): number[] {
+  const tiers = clamp(Math.floor(Number(shelf.beamTiers) || 1), 1, 14);
+  const fallback = clamp(Number(shelf.levelHeight) || 1.8, 0.55, 3.5);
+  return Array.from({ length: tiers }, (_, index) => clamp(Number(shelf.levelHeights?.[index]) || fallback, 0.55, 3.5));
+}
+
+export function normalizeShelfLevelLoads(shelf: Pick<Shelf, 'beamTiers' | 'rackType' | 'levelLoadLimitsKg'>): number[] {
+  const tiers = clamp(Math.floor(Number(shelf.beamTiers) || 1), 1, 14);
+  const fallback = RACK_SPECS[shelf.rackType]?.maxLoadKg ?? RACK_SPECS.r1300.maxLoadKg;
+  return Array.from({ length: tiers }, (_, index) =>
+    clamp(Math.round(Number(shelf.levelLoadLimitsKg?.[index]) || fallback), 100, 10000),
+  );
+}
+
+export function getShelfLevelLoadLimitKg(
+  shelf: Pick<Shelf, 'beamTiers' | 'rackType' | 'levelLoadLimitsKg'>,
+  level: number,
+): number {
+  const loads = normalizeShelfLevelLoads(shelf);
+  return loads[Math.max(0, Math.min(Math.floor(level), loads.length - 1))] ?? RACK_SPECS[shelf.rackType]?.maxLoadKg ?? 1300;
+}
+
+export function getShelfLevelHeight(shelf: Pick<Shelf, 'beamTiers' | 'levelHeight' | 'levelHeights'>, level: number): number {
+  const heights = normalizeShelfLevelHeights(shelf);
+  return heights[Math.max(0, Math.min(Math.floor(level), heights.length - 1))] ?? clamp(Number(shelf.levelHeight) || 1.8, 0.55, 3.5);
+}
+
+export function getShelfLevelY(shelf: Pick<Shelf, 'beamTiers' | 'levelHeight' | 'levelHeights'>, level: number): number {
+  const heights = normalizeShelfLevelHeights(shelf);
+  const n = Math.max(0, Math.min(Math.floor(level), heights.length - 1));
+  return heights.slice(0, n).reduce((sum, h) => sum + h, 0);
+}
+
+export function getShelfTotalHeight(shelf: Pick<Shelf, 'beamTiers' | 'levelHeight' | 'levelHeights'>): number {
+  return normalizeShelfLevelHeights(shelf).reduce((sum, h) => sum + h, 0);
+}
 
 export function getGridLayout(count: number): [cols: number, rows: number] {
   if (count <= 0) return [0, 0];
@@ -314,6 +630,97 @@ export function clampItemDims(p: { sizeW: number; sizeD: number; sizeH: number }
   };
 }
 
+function getDefaultCoilDims(): { sizeW: number; sizeD: number; sizeH: number } {
+  return clampCoilDims({
+    sizeW: DEFAULT_COIL_OUTER_DIAMETER_M,
+    sizeD: DEFAULT_COIL_LENGTH_M,
+    sizeH: DEFAULT_COIL_OUTER_DIAMETER_M,
+  });
+}
+
+function clampCoilDims(p: { sizeW: number; sizeD: number; sizeH: number }): {
+  sizeW: number;
+  sizeD: number;
+  sizeH: number;
+} {
+  return {
+    sizeW: clamp(p.sizeW, 0.25, 4),
+    sizeD: clamp(p.sizeD, 0.2, 5),
+    sizeH: clamp(p.sizeH, 0.25, 4),
+  };
+}
+
+function getStorageZoneAtPosition(
+  zones: FloorZone[],
+  position: [number, number],
+): FloorZone | null {
+  const [x, z] = position;
+  return (
+    zones.find(
+      (zone) =>
+        zone.kind === 'storage' &&
+        x >= zone.minX &&
+        x <= zone.maxX &&
+        z >= zone.minZ &&
+        z <= zone.maxZ,
+    ) ?? null
+  );
+}
+
+function getNextCoilStackSlot(existing: WarehouseItem[]): { layer: number; position: number } {
+  const rowCounts = new Map<number, number>();
+  existing.forEach((item) => {
+    rowCounts.set(item.layer, Math.max(rowCounts.get(item.layer) ?? 0, item.position + 1));
+  });
+
+  for (let layer = 1; layer < MAX_LAYERS_PER_PALLET; layer++) {
+    const below = rowCounts.get(layer - 1) ?? 0;
+    if (below < 2) break;
+    const current = rowCounts.get(layer) ?? 0;
+    const capacity = below - 1;
+    if (current < capacity) return { layer, position: current };
+  }
+
+  return { layer: 0, position: rowCounts.get(0) ?? 0 };
+}
+
+function layoutCoilStack(items: WarehouseItem[], stackId: string): WarehouseItem[] {
+  const stackItems = items
+    .filter((item) => item.kind === 'coil' && item.coilStackId === stackId)
+    .sort((a, b) => a.layer - b.layer || a.position - b.position || a.id.localeCompare(b.id));
+  if (stackItems.length === 0) return items;
+
+  const bottom = stackItems.filter((item) => item.layer === 0 && item.groundPosition);
+  const anchor: [number, number] =
+    bottom.length > 0
+      ? [
+          bottom.reduce((sum, item) => sum + (item.groundPosition?.[0] ?? 0), 0) / bottom.length,
+          bottom.reduce((sum, item) => sum + (item.groundPosition?.[1] ?? 0), 0) / bottom.length,
+        ]
+      : stackItems[0].groundPosition ?? [0, 0];
+  const maxDiameter = Math.max(
+    DEFAULT_COIL_OUTER_DIAMETER_M,
+    ...stackItems.map((item) => Math.max(item.sizeW, item.sizeH)),
+  );
+  const spacing = maxDiameter * 0.94;
+  const countsByLayer = new Map<number, number>();
+  stackItems.forEach((item) => {
+    countsByLayer.set(item.layer, (countsByLayer.get(item.layer) ?? 0) + 1);
+  });
+
+  const bottomCount = countsByLayer.get(0) ?? 1;
+  const offsets = new Map<string, [number, number]>();
+  stackItems.forEach((item) => {
+    const xOffset = (item.position - (bottomCount - 1) / 2 + item.layer * 0.5) * spacing;
+    offsets.set(item.id, [anchor[0] + xOffset, anchor[1]]);
+  });
+
+  return items.map((item) => {
+    const pos = offsets.get(item.id);
+    return pos ? { ...item, groundPosition: pos } : item;
+  });
+}
+
 function canFitItemUnderUpperBeam(
   pallet: Pallet,
   shelf: Shelf,
@@ -335,7 +742,8 @@ function canFitItemUnderUpperBeam(
     return sum + h + (idx < sortedLayers.length - 1 ? ITEM_LAYER_GAP_M : 0);
   }, 0);
 
-  const maxAllowedHeight = shelf.levelHeight - SHELF_BEAM_H_M - PALLET_BEAM_GAP_M - PALLET_H;
+  const palletHeight = getPalletRenderSize(pallet, shelf, getShelfPalletSlotWidth(shelf)).sizeH;
+  const maxAllowedHeight = getShelfLevelHeight(shelf, pallet.shelfLevel) - SHELF_BEAM_H_M - PALLET_BEAM_GAP_M - palletHeight;
   return stackedItemsHeight <= maxAllowedHeight + 1e-6;
 }
 
@@ -355,6 +763,21 @@ export function getItemWorldXZ(
   pallets: Pallet[],
   items: WarehouseItem[],
 ): [number, number] | null {
+  if (!item.palletId && !item.boxId && item.groundPosition) return item.groundPosition;
+
+  if (!item.palletId && !item.boxId && item.shelfId) {
+    const shelf = shelves.find((s) => s.id === item.shelfId);
+    if (!shelf) return null;
+    const localX = getShelfPalletSlotX(shelf, item.shelfSlot ?? 0);
+    const localZ = 0;
+    const c = Math.cos(shelf.rotation);
+    const s = Math.sin(shelf.rotation);
+    return [
+      shelf.position[0] + localX * c + localZ * s,
+      shelf.position[2] - localX * s + localZ * c,
+    ];
+  }
+
   const pallet = pallets.find((p) => p.id === item.palletId);
   const shelf = pallet ? shelves.find((s) => s.id === pallet.shelfId) : undefined;
   if (!pallet || !shelf) return null;
@@ -367,13 +790,13 @@ export function getItemWorldXZ(
   const idx = levelPallets.findIndex((p) => p.id === pallet.id);
   if (idx < 0) return null;
 
-  const firstSlotCenterX = -shelf.width / 2 + BEAM_SIDE_MARGIN_M + PALLET_SLOT_X / 2;
-  const px = firstSlotCenterX + idx * PALLET_SLOT_X;
+  const px = getShelfPalletSlotX(shelf, idx);
 
   const palletItems = items.filter((i) => i.palletId === pallet.id);
   const sortedLayers = [...new Set(palletItems.map((i) => i.layer))].sort((a, b) => a - b);
   const layerBottomY = new Map<number, number>();
-  let deckTop = PALLET_H;
+  const palletSize = getPalletRenderSize(pallet, shelf, getShelfPalletSlotWidth(shelf));
+  let deckTop = palletSize.sizeH;
   for (const L of sortedLayers) {
     layerBottomY.set(L, deckTop);
     const heights = palletItems.filter((i) => i.layer === L).map((i) => i.sizeH);
@@ -383,7 +806,7 @@ export function getItemWorldXZ(
   const layerItems = palletItems.filter((i) => i.layer === item.layer).sort((a, b) => a.position - b.position);
   const gi = layerItems.findIndex((it) => it.id === item.id);
   if (gi < 0) return null;
-  const { x: lx, z: lz } = getItemGridPos(gi, layerItems.length, PALLET_SLOT_X, PALLET_DEPTH_M);
+  const { x: lx, z: lz } = getItemGridPos(gi, layerItems.length, palletSize.sizeW, palletSize.sizeD);
 
   const localX = px + lx;
   const localZ = lz;
@@ -396,9 +819,29 @@ export function getItemWorldXZ(
   return [shelf.position[0] + rotX, shelf.position[2] + rotZ];
 }
 
+export function getBoxWorldXZ(box: Box, shelves: Shelf[], pallets: Pallet[]): [number, number] | null {
+  if (!box.shelfId && box.groundPosition) return box.groundPosition;
+
+  const shelf = box.shelfId ? shelves.find((s) => s.id === box.shelfId) : undefined;
+  if (!shelf) return null;
+
+  const parentPallet = box.parentPalletId ? pallets.find((p) => p.id === box.parentPalletId) : undefined;
+  const localX = parentPallet
+    ? getShelfPalletSlotX(shelf, parentPallet.position)
+    : getShelfPalletSlotX(shelf, box.position);
+  const localZ = 0;
+  const c = Math.cos(shelf.rotation);
+  const s = Math.sin(shelf.rotation);
+  const rotX = localX * c + localZ * s;
+  const rotZ = -localX * s + localZ * c;
+
+  return [shelf.position[0] + rotX, shelf.position[2] + rotZ];
+}
+
 export const useWarehouseStore = create<WarehouseState>((set) => ({
   shelves: [],
   pallets: [],
+  boxes: [],
   items: [],
   layerAddTargetByPallet: {},
   selectedTool: 'shelf',
@@ -406,6 +849,10 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   setCameraViewMode: (mode) => set({ cameraViewMode: mode }),
   selectedShelfId: null,
   selectedItemId: null,
+  selectedObjectType: null,
+  itemInfoOpen: false,
+  highlightedItemId: null,
+  highlightedObjectType: null,
   mobileInfoPanelOpen: false,
   addItemTargetPalletId: null,
   pendingItemDims: getDefaultPendingItemDims(),
@@ -413,8 +860,15 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   navigationUserPosition: null,
   navigationTargetPosition: null,
   floorZones: [],
+  floorPlan: DEFAULT_FLOOR_PLAN,
+  rooms: [DEFAULT_ROOM],
+  activeRoomId: DEFAULT_ROOM.id,
+  activeFloorIndex: 0,
+  sceneObjects: [],
+  selectedSceneObjectKind: 'wall',
   selectedZoneKind: 'free',
   zoneDrawFirstCorner: null,
+  zoneDrawCurrentPoint: null,
   gpsHome: null,
   gpsCurrent: null,
 
@@ -427,7 +881,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     set({ gpsCurrent: { lat, lng, accuracy } }),
 
   openAddItemDialog: (palletId) =>
-    set({ addItemTargetPalletId: palletId, selectedItemId: null }),
+    set({ addItemTargetPalletId: palletId, selectedItemId: null, selectedObjectType: null, itemInfoOpen: false }),
 
   closeAddItemDialog: () => set({ addItemTargetPalletId: null }),
 
@@ -464,6 +918,89 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
 
   resetPendingItemDims: () => set({ pendingItemDims: getDefaultPendingItemDims() }),
 
+  setSelectedSceneObjectKind: (kind) => set({ selectedSceneObjectKind: kind }),
+
+  addWarehouseRoom: () =>
+    set((state) => {
+      const id = genId();
+      const room = { id, name: `Помещение ${state.rooms.length + 1}`, floors: 1 };
+      return { rooms: [...state.rooms, room], activeRoomId: id, activeFloorIndex: 0 };
+    }),
+
+  updateWarehouseRoom: (id, fields) =>
+    set((state) => {
+      const rooms = state.rooms.map((room) => {
+        if (room.id !== id) return room;
+        return {
+          ...room,
+          name: fields.name !== undefined ? String(fields.name).slice(0, 80) : room.name,
+          floors: fields.floors !== undefined ? clamp(Math.floor(Number(fields.floors) || 1), 1, 12) : room.floors,
+        };
+      });
+      const active = rooms.find((room) => room.id === state.activeRoomId) ?? rooms[0] ?? DEFAULT_ROOM;
+      return {
+        rooms,
+        activeRoomId: active.id,
+        activeFloorIndex: clamp(state.activeFloorIndex, 0, active.floors - 1),
+      };
+    }),
+
+  setActiveWarehouseRoom: (id) =>
+    set((state) => {
+      const room = state.rooms.find((r) => r.id === id);
+      if (!room) return state;
+      return { activeRoomId: room.id, activeFloorIndex: clamp(state.activeFloorIndex, 0, room.floors - 1) };
+    }),
+
+  setActiveFloorIndex: (floorIndex) =>
+    set((state) => {
+      const room = state.rooms.find((r) => r.id === state.activeRoomId) ?? state.rooms[0] ?? DEFAULT_ROOM;
+      return { activeFloorIndex: clamp(Math.floor(Number(floorIndex) || 0), 0, room.floors - 1) };
+    }),
+
+  addSceneObject: (position) => {
+    const id = genId();
+    set((state) => ({
+      sceneObjects: [
+        ...state.sceneObjects,
+        {
+          id,
+          kind: state.selectedSceneObjectKind,
+          name: SCENE_OBJECT_LABELS[state.selectedSceneObjectKind],
+          ...scopePatch(state),
+          position: [position[0], state.activeFloorIndex * 3.2, position[1]],
+          rotation: 0,
+          scale: [1, 1, 1],
+        },
+      ],
+    }));
+    return id;
+  },
+
+  removeSceneObject: (id) =>
+    set((state) => ({ sceneObjects: state.sceneObjects.filter((object) => object.id !== id) })),
+
+  expandFloor: (direction) =>
+    set((state) => {
+      const current = normalizeFloorPlan(state.floorPlan);
+      if ((direction === 'left' || direction === 'right') && current.width >= MAX_FLOOR_SIZE_M) return state;
+      if ((direction === 'top' || direction === 'bottom') && current.depth >= MAX_FLOOR_SIZE_M) return state;
+      const stepX = direction === 'left' || direction === 'right' ? FLOOR_EXPAND_STEP_M : 0;
+      const stepZ = direction === 'top' || direction === 'bottom' ? FLOOR_EXPAND_STEP_M : 0;
+      return {
+        floorPlan: {
+          width: clamp(current.width + stepX, MIN_FLOOR_SIZE_M, MAX_FLOOR_SIZE_M),
+          depth: clamp(current.depth + stepZ, MIN_FLOOR_SIZE_M, MAX_FLOOR_SIZE_M),
+          centerX:
+            current.centerX +
+            (direction === 'right' ? FLOOR_EXPAND_STEP_M / 2 : direction === 'left' ? -FLOOR_EXPAND_STEP_M / 2 : 0),
+          centerZ:
+            current.centerZ +
+            (direction === 'top' ? FLOOR_EXPAND_STEP_M / 2 : direction === 'bottom' ? -FLOOR_EXPAND_STEP_M / 2 : 0),
+        },
+      };
+    }),
+
   addShelf: (position) =>
     set((state) => {
       // Блокируем дубли: в одной точке на полу может быть только один стеллаж.
@@ -479,12 +1016,16 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           {
             id: genId(),
             name: `Стеллаж ${state.shelves.length + 1}`,
+            ...scopePatch(state),
             position,
             rotation: 0,
             beamTiers: 4,
             levelHeight: 1.8,
+            levelHeights: [1.8, 1.8, 1.8, 1.8],
             rackType: 'r1300',
+            levelLoadLimitsKg: [1300, 1300, 1300, 1300],
             width: BEAM_LENGTH_M,
+            depth: PALLET_DEPTH_M,
           },
         ],
       };
@@ -493,6 +1034,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   removeShelf: (id) =>
     set((state) => {
       const palletIds = new Set(state.pallets.filter((p) => p.shelfId === id).map((p) => p.id));
+      const boxIds = new Set(state.boxes.filter((b) => b.shelfId === id).map((b) => b.id));
       const layerAddTargetByPallet = { ...state.layerAddTargetByPallet };
       palletIds.forEach((pid) => {
         delete layerAddTargetByPallet[pid];
@@ -500,12 +1042,24 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       return {
         shelves: state.shelves.filter((s) => s.id !== id),
         pallets: state.pallets.filter((p) => p.shelfId !== id),
-        items: state.items.filter((i) => !palletIds.has(i.palletId)),
+        boxes: state.boxes.filter((b) => b.shelfId !== id),
+        items: state.items.filter((i) => {
+          if (i.palletId && palletIds.has(i.palletId)) return false;
+          if (i.boxId && boxIds.has(i.boxId)) return false;
+          if (!i.palletId && !i.boxId && i.shelfId === id) return false;
+          return true;
+        }),
         layerAddTargetByPallet,
         selectedShelfId: state.selectedShelfId === id ? null : state.selectedShelfId,
         selectedItemId: null,
+        selectedObjectType: null,
       };
     }),
+
+  updateShelfFields: (id, fields) =>
+    set((state) => ({
+      shelves: state.shelves.map((s) => (s.id === id ? { ...s, ...fields } : s)),
+    })),
 
   setShelfBeamTiers: (id, beamTiers) =>
     set((state) => {
@@ -513,24 +1067,158 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       const palletIds = new Set(
         state.pallets.filter((p) => p.shelfId === id && p.shelfLevel >= n).map((p) => p.id),
       );
+      const boxIds = new Set(
+        state.boxes.filter((b) => b.shelfId === id && b.shelfLevel >= n).map((b) => b.id),
+      );
       return {
-        shelves: state.shelves.map((s) => (s.id === id ? { ...s, beamTiers: n } : s)),
+        shelves: state.shelves.map((s) =>
+          s.id === id
+            ? {
+                ...s,
+                beamTiers: n,
+                levelHeights: normalizeShelfLevelHeights({ ...s, beamTiers: n }),
+                levelLoadLimitsKg: normalizeShelfLevelLoads({ ...s, beamTiers: n }),
+              }
+            : s,
+        ),
         pallets: state.pallets.filter((p) => !(p.shelfId === id && p.shelfLevel >= n)),
-        items: state.items.filter((i) => !palletIds.has(i.palletId)),
+        boxes: state.boxes.filter((b) => !(b.shelfId === id && b.shelfLevel >= n)),
+        items: state.items.filter((i) => {
+          if (i.palletId && palletIds.has(i.palletId)) return false;
+          if (i.boxId && boxIds.has(i.boxId)) return false;
+          if (!i.palletId && !i.boxId && i.shelfId === id && (i.shelfLevel ?? 0) >= n) return false;
+          return true;
+        }),
         selectedItemId: null,
+        selectedObjectType: null,
       };
     }),
 
   setShelfLevelHeight: (id, levelHeightM) =>
     set((state) => ({
       shelves: state.shelves.map((s) =>
-        s.id === id ? { ...s, levelHeight: clamp(levelHeightM, 0.55, 3.5) } : s,
+        s.id === id
+          ? {
+              ...s,
+              levelHeight: clamp(levelHeightM, 0.55, 3.5),
+              levelHeights: Array.from({ length: s.beamTiers }, () => clamp(levelHeightM, 0.55, 3.5)),
+            }
+          : s,
       ),
+    })),
+
+  setShelfTierHeight: (id, tierIndex, levelHeightM) =>
+    set((state) => ({
+      shelves: state.shelves.map((s) => {
+        if (s.id !== id) return s;
+        const levelHeights = normalizeShelfLevelHeights(s);
+        const index = Math.max(0, Math.min(Math.floor(tierIndex), levelHeights.length - 1));
+        levelHeights[index] = clamp(levelHeightM, 0.55, 3.5);
+        return {
+          ...s,
+          levelHeights,
+          levelHeight: levelHeights.reduce((sum, h) => sum + h, 0) / Math.max(1, levelHeights.length),
+        };
+      }),
+    })),
+
+  setShelfTierLoadLimit: (id, tierIndex, loadKg) =>
+    set((state) => ({
+      shelves: state.shelves.map((s) => {
+        if (s.id !== id) return s;
+        const levelLoadLimitsKg = normalizeShelfLevelLoads(s);
+        const index = Math.max(0, Math.min(Math.floor(tierIndex), levelLoadLimitsKg.length - 1));
+        levelLoadLimitsKg[index] = clamp(Math.round(Number(loadKg) || RACK_SPECS[s.rackType].maxLoadKg), 100, 10000);
+        return { ...s, levelLoadLimitsKg };
+      }),
+    })),
+
+  setShelfWidth: (id, widthM) =>
+    set((state) => {
+      const nextWidth = clamp(widthM, MIN_SHELF_LENGTH_M, MAX_SHELF_LENGTH_M);
+      const shelf = state.shelves.find((s) => s.id === id);
+      if (!shelf) return state;
+      const nextSlots = getShelfSlotCount({ width: nextWidth });
+      const removedPalletIds = new Set(
+        state.pallets.filter((p) => p.shelfId === id && p.position >= nextSlots).map((p) => p.id),
+      );
+      const removedBoxIds = new Set(
+        state.boxes
+          .filter((b) => b.shelfId === id && !b.parentPalletId && b.position >= nextSlots)
+          .map((b) => b.id),
+      );
+      const layerAddTargetByPallet = { ...state.layerAddTargetByPallet };
+      removedPalletIds.forEach((pid) => {
+        delete layerAddTargetByPallet[pid];
+      });
+      return {
+        shelves: state.shelves.map((s) => (s.id === id ? { ...s, width: nextWidth } : s)),
+        pallets: state.pallets.filter((p) => !removedPalletIds.has(p.id)),
+        boxes: state.boxes.filter((b) => !removedBoxIds.has(b.id) && (!b.parentPalletId || !removedPalletIds.has(b.parentPalletId))),
+        items: state.items.filter((i) => {
+          if (i.palletId && removedPalletIds.has(i.palletId)) return false;
+          if (i.boxId && removedBoxIds.has(i.boxId)) return false;
+          if (!i.palletId && !i.boxId && i.shelfId === id && (i.shelfSlot ?? 0) >= nextSlots) return false;
+          return true;
+        }),
+        layerAddTargetByPallet,
+        selectedItemId: null,
+        selectedObjectType: null,
+      };
+    }),
+
+  setShelfDepth: (id, depthM) =>
+    set((state) => ({
+      shelves: state.shelves.map((s) =>
+        s.id === id ? { ...s, depth: clamp(depthM, MIN_SHELF_DEPTH_M, MAX_SHELF_DEPTH_M) } : s,
+      ),
+    })),
+
+  setShelfTotalHeight: (id, totalHeightM) =>
+    set((state) => ({
+      shelves: state.shelves.map((s) => {
+        if (s.id !== id) return s;
+        const total = clamp(totalHeightM, MIN_SHELF_TOTAL_HEIGHT_M, MAX_SHELF_TOTAL_HEIGHT_M);
+        const perLevel = clamp(total / Math.max(1, s.beamTiers), 0.55, 3.5);
+        return { ...s, levelHeight: perLevel, levelHeights: Array.from({ length: s.beamTiers }, () => perLevel) };
+      }),
     })),
 
   setShelfRackType: (id, rackType) =>
     set((state) => ({
-      shelves: state.shelves.map((s) => (s.id === id ? { ...s, rackType } : s)),
+      shelves: state.shelves.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              rackType,
+              levelLoadLimitsKg: Array.from({ length: s.beamTiers }, () => RACK_SPECS[rackType].maxLoadKg),
+            }
+          : s,
+      ),
+    })),
+
+  setPalletCondition: (id, condition) =>
+    set((state) => ({
+      pallets: state.pallets.map((p) => (p.id === id ? { ...p, condition } : p)),
+    })),
+
+  setBoxCondition: (id, condition) =>
+    set((state) => ({
+      boxes: state.boxes.map((b) => (b.id === id ? { ...b, condition } : b)),
+    })),
+
+  updateBoxFields: (id, fields) =>
+    set((state) => ({
+      boxes: state.boxes.map((b) => {
+        if (b.id !== id) return b;
+        return {
+          ...b,
+          ...fields,
+          sizeW: fields.sizeW !== undefined ? clamp(Number(fields.sizeW) || b.sizeW, MIN_ITEM_DIM_M, 2.5) : b.sizeW,
+          sizeD: fields.sizeD !== undefined ? clamp(Number(fields.sizeD) || b.sizeD, MIN_ITEM_DIM_M, 2.5) : b.sizeD,
+          sizeH: fields.sizeH !== undefined ? clamp(Number(fields.sizeH) || b.sizeH, MIN_ITEM_DIM_M, 2.5) : b.sizeH,
+        };
+      }),
     })),
 
   addPallet: (shelfId, level) =>
@@ -539,31 +1227,278 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       if (!shelf || level < 0 || level >= shelf.beamTiers) return state;
 
       const onLevel = state.pallets.filter((p) => p.shelfId === shelfId && p.shelfLevel === level);
-      if (onLevel.length >= MAX_PALLETS_PER_LEVEL) return state;
+      if (onLevel.length >= getShelfSlotCount(shelf)) return state;
       return {
         pallets: [
           ...state.pallets,
           {
             id: genId(),
             name: `Палета ${state.pallets.length + 1}`,
+            roomId: shelf.roomId ?? state.activeRoomId,
+            floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
             shelfId,
             shelfLevel: level,
             position: onLevel.length,
+            condition: 'normal',
+            sizeW: getShelfPalletSlotWidth(shelf),
+            sizeD: Math.min(PALLET_DEPTH_M, shelf.depth * 0.94),
+            sizeH: PALLET_H,
           },
         ],
       };
     }),
 
+  updatePalletFields: (id, fields) =>
+    set((state) => ({
+      pallets: state.pallets.map((p) => (p.id === id ? { ...p, ...fields } : p)),
+    })),
+
   removePallet: (id) =>
     set((state) => {
       const { [id]: _, ...restTargets } = state.layerAddTargetByPallet;
+      const boxIdsOnPallet = new Set(state.boxes.filter(b => b.parentPalletId === id).map(b => b.id));
       return {
         pallets: state.pallets.filter((p) => p.id !== id),
-        items: state.items.filter((i) => i.palletId !== id),
+        boxes: state.boxes.filter((b) => b.parentPalletId !== id),
+        items: state.items.filter((i) => i.palletId !== id && (!i.boxId || !boxIdsOnPallet.has(i.boxId))),
         layerAddTargetByPallet: restTargets,
         selectedItemId: null,
+        selectedObjectType: null,
       };
     }),
+
+  setPalletSize: (id, dims) =>
+    set((state) => ({
+      pallets: state.pallets.map((p) => {
+        if (p.id !== id) return p;
+        const shelf = state.shelves.find((s) => s.id === p.shelfId);
+        const slotWidth = shelf ? getShelfPalletSlotWidth(shelf) : PALLET_SLOT_X;
+        const current = getPalletRenderSize(p, shelf, slotWidth);
+        const next = getPalletRenderSize({ ...current, ...dims }, shelf, slotWidth);
+        return { ...p, sizeW: next.sizeW, sizeD: next.sizeD, sizeH: next.sizeH };
+      }),
+    })),
+
+  addBox: (shelfId, level, parentPalletId) =>
+    set((state) => {
+      const shelf = state.shelves.find((s) => s.id === shelfId);
+      if (!shelf || level < 0 || level >= shelf.beamTiers) return state;
+
+      const onLevel = state.boxes.filter((b) => b.shelfId === shelfId && b.shelfLevel === level);
+      return {
+        boxes: [
+          ...state.boxes,
+          {
+            id: genId(),
+            name: `Коробка ${state.boxes.length + 1}`,
+            roomId: shelf.roomId ?? state.activeRoomId,
+            floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
+            shelfId,
+            shelfLevel: level,
+            position: onLevel.length,
+            sizeW: 0.5,
+            sizeD: 0.5,
+            sizeH: 0.4,
+            color: '#d97706',
+            condition: 'normal',
+            parentPalletId: parentPalletId || null,
+          }
+        ]
+      };
+    }),
+
+  addGroundBox: (position) => {
+    let createdId: string | null = null;
+    set((state) => {
+      const [x, z] = position;
+      const zone = getStorageZoneAtPosition(
+        state.floorZones.filter((z) => (z.roomId ?? state.activeRoomId) === state.activeRoomId && (z.floorIndex ?? 0) === state.activeFloorIndex),
+        position,
+      );
+      if (!zone) return state;
+      const id = genId();
+      createdId = id;
+      return {
+        boxes: [
+          ...state.boxes,
+          {
+            id,
+            name: `Коробка ${state.boxes.length + 1}`,
+            ...scopePatch(state),
+            shelfId: null,
+            shelfLevel: 0,
+            position: 0,
+            groundPosition: [x, z],
+            sizeW: 0.5,
+            sizeD: 0.5,
+            sizeH: 0.4,
+            color: '#d97706',
+            condition: 'normal',
+            parentPalletId: null,
+          },
+        ],
+      };
+    });
+    return createdId;
+  },
+
+  addGroundItem: (position, kind = 'product') => {
+    let createdId: string | null = null;
+    set((state) => {
+      const [x, z] = position;
+      const zone = getStorageZoneAtPosition(
+        state.floorZones.filter((z) => (z.roomId ?? state.activeRoomId) === state.activeRoomId && (z.floorIndex ?? 0) === state.activeFloorIndex),
+        position,
+      );
+      if (!zone) return state;
+      const id = genId();
+      createdId = id;
+      const isCoil = kind === 'coil';
+      const dims = isCoil ? getDefaultCoilDims() : clampItemDims(state.pendingItemDims);
+      const nearbyCoils = state.items.filter((item) => {
+        if (item.kind !== 'coil' || !item.coilStackId || !item.groundPosition) return false;
+        const [ix, iz] = item.groundPosition;
+        return (
+          ix >= zone.minX &&
+          ix <= zone.maxX &&
+          iz >= zone.minZ &&
+          iz <= zone.maxZ
+        );
+      });
+      const stackId = isCoil
+        ? nearbyCoils[0]?.coilStackId ?? id
+        : null;
+      const existingStackBottom = isCoil && stackId
+        ? state.items.filter((item) => item.kind === 'coil' && item.coilStackId === stackId && item.layer === 0 && item.groundPosition)
+        : [];
+      const stackAnchor: [number, number] | null =
+        existingStackBottom.length > 0
+          ? [
+              existingStackBottom.reduce((sum, item) => sum + (item.groundPosition?.[0] ?? 0), 0) / existingStackBottom.length,
+              existingStackBottom.reduce((sum, item) => sum + (item.groundPosition?.[1] ?? 0), 0) / existingStackBottom.length,
+            ]
+          : null;
+      const slot = isCoil ? getNextCoilStackSlot(state.items.filter((item) => item.coilStackId === stackId)) : { layer: 0, position: 0 };
+      const nextItems: WarehouseItem[] = [
+        ...state.items,
+        {
+          id,
+          name: '',
+          ...scopePatch(state),
+          description: isCoil
+            ? 'Бублик из накатанного металла: верхний ряд кладется в промежутки между нижними бубликами.'
+            : '',
+          color: isCoil ? '#94a3b8' : ITEM_COLORS[state.items.length % ITEM_COLORS.length],
+          kind,
+          coilStackId: stackId,
+          sizeW: dims.sizeW,
+          sizeD: dims.sizeD,
+          sizeH: dims.sizeH,
+          weightKg: 0,
+          quantity: 1,
+          createdAt: new Date().toISOString(),
+          palletId: null,
+          boxId: null,
+          groundPosition: stackAnchor ?? [x, z],
+          layer: slot.layer,
+          position: slot.position,
+        },
+      ];
+      const items = isCoil && stackId ? layoutCoilStack(nextItems, stackId) : nextItems;
+      return {
+        items,
+        selectedItemId: id,
+        selectedObjectType: 'item',
+        itemInfoOpen: true,
+        highlightedItemId: id,
+        highlightedObjectType: 'item',
+      };
+    });
+    return createdId;
+  },
+
+  convertTechnicalGroundBoxToItem: (boxId) => {
+    let itemId: string | null = null;
+    set((state) => {
+      const box = state.boxes.find((b) => b.id === boxId);
+      if (!box?.groundPosition) return state;
+      const existing = state.items.find((i) => i.boxId === boxId);
+      if (existing) {
+        itemId = existing.id;
+        return {
+          boxes: state.boxes.filter((b) => b.id !== boxId),
+          items: state.items.map((i) =>
+            i.id === existing.id
+              ? {
+                  ...i,
+                  boxId: null,
+                  palletId: null,
+                  roomId: box.roomId ?? state.activeRoomId,
+                  floorIndex: box.floorIndex ?? state.activeFloorIndex,
+                  groundPosition: box.groundPosition,
+                  layer: 0,
+                  position: 0,
+                }
+              : i,
+          ),
+          addItemTargetPalletId: null,
+          selectedItemId: existing.id,
+          selectedObjectType: 'item',
+          itemInfoOpen: true,
+          highlightedItemId: existing.id,
+          highlightedObjectType: 'item',
+        };
+      }
+
+      const id = genId();
+      itemId = id;
+      const dims = clampItemDims(state.pendingItemDims);
+      return {
+        boxes: state.boxes.filter((b) => b.id !== boxId),
+        items: [
+          ...state.items,
+          {
+            id,
+            name: '',
+            roomId: box.roomId ?? state.activeRoomId,
+            floorIndex: box.floorIndex ?? state.activeFloorIndex,
+            description: '',
+            color: ITEM_COLORS[state.items.length % ITEM_COLORS.length],
+            kind: 'product',
+            coilStackId: null,
+            sizeW: dims.sizeW,
+            sizeD: dims.sizeD,
+            sizeH: dims.sizeH,
+            weightKg: 0,
+            quantity: 1,
+            createdAt: new Date().toISOString(),
+            palletId: null,
+            boxId: null,
+            groundPosition: box.groundPosition,
+            layer: 0,
+            position: 0,
+          },
+        ],
+        addItemTargetPalletId: null,
+        selectedItemId: id,
+        selectedObjectType: 'item',
+        itemInfoOpen: true,
+        highlightedItemId: id,
+        highlightedObjectType: 'item',
+      };
+    });
+    return itemId;
+  },
+
+  removeBox: (id) =>
+    set((state) => ({
+      boxes: state.boxes.filter((b) => b.id !== id),
+      items: state.items.filter((i) => i.boxId !== id),
+      selectedItemId: null,
+      selectedObjectType: null,
+      highlightedItemId: null,
+      highlightedObjectType: null,
+    })),
 
   prepareNextLayerOnPallet: (palletId) =>
     set((state) => {
@@ -582,16 +1517,28 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       return { layerAddTargetByPallet: rest };
     }),
 
-  addItem: (palletId, name, color, description = '', dimsOverride) => {
+  addItem: (targetId, name, color, description = '', dimsOverride, isBox = false) => {
     let newId: string | null = null;
     set((state) => {
-      const pallet = state.pallets.find((p) => p.id === palletId);
-      if (!pallet) return state;
-      const shelf = state.shelves.find((s) => s.id === pallet.shelfId);
-      if (!shelf) return state;
+      const shelfTarget = !isBox ? parseShelfItemTargetId(targetId) : null;
+      const target = shelfTarget
+        ? state.shelves.find((s) => s.id === shelfTarget.shelfId)
+        : isBox
+          ? state.boxes.find(b => b.id === targetId)
+          : state.pallets.find((p) => p.id === targetId);
+      if (!target) return state;
+      const shelf = shelfTarget
+        ? target as Shelf
+        : 'shelfId' in target && target.shelfId
+          ? state.shelves.find((s) => s.id === target.shelfId)
+          : undefined;
+      if (!isBox && !shelf) return state;
+      if (shelfTarget && (shelfTarget.level >= (target as Shelf).beamTiers || shelfTarget.slot >= getShelfSlotCount(target as Shelf))) return state;
 
-      const existing = state.items.filter((i) => i.palletId === palletId);
-      const forced = state.layerAddTargetByPallet[palletId];
+      const existing = state.items.filter((i) => shelfTarget
+        ? !i.palletId && !i.boxId && i.shelfId === shelfTarget.shelfId && (i.shelfLevel ?? 0) === shelfTarget.level && (i.shelfSlot ?? 0) === shelfTarget.slot
+        : isBox ? i.boxId === targetId : i.palletId === targetId);
+      const forced = state.layerAddTargetByPallet[targetId];
       let nextTargets = { ...state.layerAddTargetByPallet };
 
       let slot: { layer: number; position: number } | null = null;
@@ -602,12 +1549,12 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           if (onForced.length < MAX_ITEMS_PER_LAYER) {
             slot = { layer: forced, position: onForced.length };
           } else {
-            const { [palletId]: __, ...rest } = nextTargets;
+            const { [targetId]: __, ...rest } = nextTargets;
             nextTargets = rest;
             slot = findSlot(existing);
           }
         } else {
-          const { [palletId]: __, ...rest } = nextTargets;
+          const { [targetId]: __, ...rest } = nextTargets;
           nextTargets = rest;
           slot = findSlot(existing);
         }
@@ -623,13 +1570,27 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
         ...state.pendingItemDims,
         ...dimsOverride,
       });
-      if (!canFitItemUnderUpperBeam(pallet, shelf, existing, slot, dims.sizeH)) {
-        const { [palletId]: __, ...rest } = nextTargets;
-        return { layerAddTargetByPallet: rest };
+
+      // Simple fit check updated for box/pallet
+      if (!isBox && !shelfTarget) {
+        const pallet = target as Pallet;
+        if (!shelf || !canFitItemUnderUpperBeam(pallet, shelf, existing, slot, dims.sizeH)) {
+           const { [targetId]: __, ...rest } = nextTargets;
+           return { layerAddTargetByPallet: rest };
+        }
+      }
+      if (shelfTarget && shelf && slot.layer * (dims.sizeH + ITEM_LAYER_GAP_M) + dims.sizeH > Math.max(MIN_ITEM_DIM_M, getShelfLevelHeight(shelf, shelfTarget.level) - SHELF_BEAM_H_M)) {
+        return state;
       }
 
       const id = genId();
       newId = id;
+      const targetRoomId = shelfTarget
+        ? (target as Shelf).roomId
+        : target.roomId;
+      const targetFloorIndex = shelfTarget
+        ? (target as Shelf).floorIndex
+        : target.floorIndex;
 
       return {
         layerAddTargetByPallet: nextTargets,
@@ -638,13 +1599,24 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           {
             id,
             name,
+            roomId: target.roomId ?? state.activeRoomId,
+            floorIndex: target.floorIndex ?? state.activeFloorIndex,
             description: description ?? '',
             color: color || ITEM_COLORS[state.items.length % ITEM_COLORS.length],
+            kind: 'product',
+            coilStackId: null,
             sizeW: dims.sizeW,
             sizeD: dims.sizeD,
             sizeH: dims.sizeH,
             weightKg: 0,
-            palletId,
+            quantity: 1,
+            createdAt: new Date().toISOString(),
+            palletId: isBox || shelfTarget ? null : targetId,
+            boxId: isBox ? targetId : null,
+            shelfId: shelfTarget ? shelfTarget.shelfId : null,
+            shelfLevel: shelfTarget ? shelfTarget.level : 0,
+            shelfSlot: shelfTarget ? shelfTarget.slot : 0,
+            groundPosition: null,
             layer: slot.layer,
             position: slot.position,
           },
@@ -655,29 +1627,38 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   },
 
   updateItemFields: (id, fields) =>
-    set((state) => ({
-      items: state.items.map((i) => {
+    set((state) => {
+      const updated = state.items.map((i) => {
         if (i.id !== id) return i;
-        const merged = { ...i, ...fields };
+        let merged = { ...i, ...fields };
         if (
           fields.sizeW !== undefined ||
           fields.sizeD !== undefined ||
           fields.sizeH !== undefined
         ) {
-          const c = clampItemDims({
+          const c = i.kind === 'coil' ? clampCoilDims({
+            sizeW: merged.sizeW,
+            sizeD: merged.sizeD,
+            sizeH: merged.sizeH,
+          }) : clampItemDims({
             sizeW: merged.sizeW,
             sizeD: merged.sizeD,
             sizeH: merged.sizeH,
           });
-          return { ...merged, sizeW: c.sizeW, sizeD: c.sizeD, sizeH: c.sizeH };
+          merged = { ...merged, sizeW: c.sizeW, sizeD: c.sizeD, sizeH: c.sizeH };
         }
         if (fields.weightKg !== undefined) {
           const w = Number(merged.weightKg);
           return { ...merged, weightKg: Number.isFinite(w) ? Math.max(0, w) : 0 };
         }
         return merged;
-      }),
-    })),
+      });
+      const changed = updated.find((item) => item.id === id);
+      if (changed?.kind === 'coil' && changed.coilStackId) {
+        return { items: layoutCoilStack(updated, changed.coilStackId) };
+      }
+      return { items: updated };
+    }),
 
   quickFillPallet: (palletId, count) =>
     set((state) => {
@@ -695,14 +1676,21 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
         if (!slot) break;
         if (!canFitItemUnderUpperBeam(pallet, shelf, current, slot, dims.sizeH)) break;
         const item: WarehouseItem = {
-          id: genId(),
-          name: 'Товар',
-          description: '',
-          color: ITEM_COLORS[(state.items.length + newItems.length) % ITEM_COLORS.length],
-          sizeW: dims.sizeW,
+            id: genId(),
+            name: 'Товар',
+            roomId: pallet.roomId ?? shelf.roomId ?? state.activeRoomId,
+            floorIndex: pallet.floorIndex ?? shelf.floorIndex ?? state.activeFloorIndex,
+            description: '',
+            color: ITEM_COLORS[(state.items.length + newItems.length) % ITEM_COLORS.length],
+            kind: 'product',
+            coilStackId: null,
+            sizeW: dims.sizeW,
           sizeD: dims.sizeD,
           sizeH: dims.sizeH,
           weightKg: 0,
+          boxId: null,
+          quantity: 1,
+          createdAt: new Date().toISOString(),
           palletId,
           layer: slot.layer,
           position: slot.position,
@@ -716,10 +1704,21 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     }),
 
   removeItem: (id) =>
-    set((state) => ({
-      items: state.items.filter((i) => i.id !== id),
-      selectedItemId: state.selectedItemId === id ? null : state.selectedItemId,
-    })),
+    set((state) => {
+      const removed = state.items.find((i) => i.id === id);
+      let items = state.items.filter((i) => i.id !== id);
+      if (removed?.kind === 'coil' && removed.coilStackId) {
+        items = layoutCoilStack(items, removed.coilStackId);
+      }
+      return {
+        items,
+        selectedItemId: state.selectedItemId === id ? null : state.selectedItemId,
+        selectedObjectType: state.selectedItemId === id ? null : state.selectedObjectType,
+        itemInfoOpen: state.selectedItemId === id ? false : state.itemInfoOpen,
+        highlightedItemId: state.highlightedItemId === id ? null : state.highlightedItemId,
+        highlightedObjectType: state.highlightedItemId === id ? null : state.highlightedObjectType,
+      };
+    }),
 
   moveItemToPallet: (itemId, targetPalletId) => {
     let success = false;
@@ -745,7 +1744,19 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       return {
         items: state.items.map((i) =>
           i.id === itemId
-            ? { ...i, palletId: targetPalletId, layer: slot.layer, position: slot.position }
+            ? {
+                ...i,
+                palletId: targetPalletId,
+                boxId: null,
+                shelfId: null,
+                shelfLevel: 0,
+                shelfSlot: 0,
+                groundPosition: null,
+                roomId: targetPallet.roomId ?? shelf.roomId ?? state.activeRoomId,
+                floorIndex: targetPallet.floorIndex ?? shelf.floorIndex ?? state.activeFloorIndex,
+                layer: slot.layer,
+                position: slot.position,
+              }
             : i,
         ),
       };
@@ -758,9 +1769,14 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       selectedTool: tool,
       selectedShelfId: null,
       selectedItemId: null,
+      selectedObjectType: null,
+      itemInfoOpen: false,
       addItemTargetPalletId: null,
+      highlightedItemId: null,
+      highlightedObjectType: null,
       userLocationPickMode: false,
       zoneDrawFirstCorner: null,
+      zoneDrawCurrentPoint: null,
     }),
 
   setSelectedZoneKind: (k) => set({ selectedZoneKind: k }),
@@ -778,6 +1794,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           {
             id: genId(),
             kind: state.selectedZoneKind,
+            ...scopePatch(state),
             minX,
             maxX,
             minZ,
@@ -785,6 +1802,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           },
         ],
         zoneDrawFirstCorner: null,
+        zoneDrawCurrentPoint: null,
       };
     }),
 
@@ -793,21 +1811,60 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       floorZones: state.floorZones.filter((z) => z.id !== id),
     })),
 
-  setZoneDrawFirstCorner: (corner) => set({ zoneDrawFirstCorner: corner }),
-  selectShelf: (id) => set({ selectedShelfId: id, selectedItemId: null }),
-  selectItem: (id) => set({ selectedItemId: id }),
+  updateFloorZoneFields: (id, fields) =>
+    set((state) => ({
+      floorZones: state.floorZones.map((z) => (z.id === id ? { ...z, ...fields } : z)),
+    })),
+
+  setZoneDrawFirstCorner: (corner) => set({ zoneDrawFirstCorner: corner, zoneDrawCurrentPoint: corner }),
+  setZoneDrawCurrentPoint: (point) => set({ zoneDrawCurrentPoint: point }),
+  selectShelf: (id) => set({ selectedShelfId: id, selectedItemId: null, selectedObjectType: null, itemInfoOpen: false }),
+  selectItem: (id, type = 'item') =>
+    set({
+      selectedItemId: id,
+      selectedObjectType: id ? type : null,
+      itemInfoOpen: Boolean(id),
+      highlightedItemId: id,
+      highlightedObjectType: id ? type : null,
+    }),
+  highlightItem: (id, type = 'item') => set({ highlightedItemId: id, highlightedObjectType: id ? type : null }),
 
   setUserLocationPickMode: (v) => set({ userLocationPickMode: v }),
 
   setNavigationUserPosition: (pos) =>
     set({ navigationUserPosition: pos, userLocationPickMode: false }),
 
-  setNavigationTargetFromItem: (itemId) =>
+  setNavigationTargetFromItem: (itemId, type = 'item') =>
     set((state) => {
       if (!itemId) return { navigationTargetPosition: null };
+      if (type === 'zone') {
+        const zone = state.floorZones.find((z) => z.id === itemId || z.name === itemId);
+        if (!zone) return { navigationTargetPosition: null };
+        return { navigationTargetPosition: [(zone.minX + zone.maxX) / 2, (zone.minZ + zone.maxZ) / 2] as [number, number] };
+      }
+      if (type === 'shelf') {
+        const shelf = state.shelves.find((s) => s.id === itemId || s.name === itemId);
+        if (!shelf) return { navigationTargetPosition: null };
+        return { navigationTargetPosition: [shelf.position[0], shelf.position[2]] as [number, number] };
+      }
+      if (type === 'pallet') {
+        const pallet = state.pallets.find((p) => p.id === itemId || p.name === itemId);
+        const shelf = pallet ? state.shelves.find((s) => s.id === pallet.shelfId) : null;
+        if (!pallet || !shelf) return { navigationTargetPosition: null };
+        return { navigationTargetPosition: [shelf.position[0] + getShelfPalletSlotX(shelf, pallet.position), shelf.position[2]] as [number, number] };
+      }
+      if (type === 'box') {
+        const box = state.boxes.find((b) => b.id === itemId);
+        const xz = box ? getBoxWorldXZ(box, state.shelves, state.pallets) : null;
+        if (!xz) return { navigationTargetPosition: null };
+        return { navigationTargetPosition: [xz[0], xz[1]] as [number, number] };
+      }
       const item = state.items.find((i) => i.id === itemId);
       if (!item) return { navigationTargetPosition: null };
-      const xz = getItemWorldXZ(item, state.shelves, state.pallets, state.items);
+      const box = item.boxId ? state.boxes.find((b) => b.id === item.boxId) : undefined;
+      const xz = box
+        ? getBoxWorldXZ(box, state.shelves, state.pallets)
+        : getItemWorldXZ(item, state.shelves, state.pallets, state.items);
       if (!xz) return { navigationTargetPosition: null };
       return { navigationTargetPosition: [xz[0], xz[1]] as [number, number] };
     }),
@@ -843,7 +1900,10 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           .filter((z) => ['storage', 'packing', 'loading', 'free'].includes(String(z.kind)))
           .map((z) => ({
             id: String(z.id),
+            name: typeof z.name === 'string' ? z.name : undefined,
             kind: z.kind as FloorZoneKind,
+            roomId: typeof z.roomId === 'string' ? z.roomId : DEFAULT_ROOM.id,
+            floorIndex: Math.max(0, Math.floor(Number(z.floorIndex) || 0)),
             minX: Number(z.minX),
             maxX: Number(z.maxX),
             minZ: Number(z.minZ),
@@ -852,25 +1912,177 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           .filter((z) => [z.minX, z.maxX, z.minZ, z.maxZ].every((n) => Number.isFinite(n)))
       : [];
 
+    const normalizedShelves = Array.isArray(snap.shelves)
+      ? snap.shelves.map((s) => {
+          const beamTiers = clamp(Math.floor(Number(s.beamTiers) || 1), 1, 14);
+          const levelHeight = clamp(Number(s.levelHeight) || 1.8, 0.55, 3.5);
+          const rackType = (RACK_TYPE_ORDER.includes(s.rackType) ? s.rackType : 'r1300') as RackType;
+          return {
+            ...s,
+            roomId: typeof s.roomId === 'string' ? s.roomId : DEFAULT_ROOM.id,
+            floorIndex: Math.max(0, Math.floor(Number(s.floorIndex) || 0)),
+            beamTiers,
+            levelHeight,
+            rackType,
+            levelHeights: normalizeShelfLevelHeights({
+              beamTiers,
+              levelHeight,
+              levelHeights: Array.isArray(s.levelHeights) ? s.levelHeights : undefined,
+            }),
+            levelLoadLimitsKg: normalizeShelfLevelLoads({
+              beamTiers,
+              rackType,
+              levelLoadLimitsKg: Array.isArray(s.levelLoadLimitsKg) ? s.levelLoadLimitsKg : undefined,
+            }),
+            width: clamp(Number(s.width) || BEAM_LENGTH_M, MIN_SHELF_LENGTH_M, MAX_SHELF_LENGTH_M),
+            depth: clamp(Number(s.depth) || PALLET_DEPTH_M, MIN_SHELF_DEPTH_M, MAX_SHELF_DEPTH_M),
+          };
+        })
+      : [];
+    const normalizedPallets: Pallet[] = Array.isArray(snap.pallets)
+      ? snap.pallets.map((p): Pallet => ({
+          ...p,
+          roomId: typeof p.roomId === 'string' ? p.roomId : normalizedShelves.find((s) => s.id === p.shelfId)?.roomId ?? DEFAULT_ROOM.id,
+          floorIndex: Math.max(0, Math.floor(Number(p.floorIndex ?? normalizedShelves.find((s) => s.id === p.shelfId)?.floorIndex) || 0)),
+          condition: p.condition === 'damaged' ? 'damaged' : 'normal',
+          sizeW: Number(p.sizeW) || PALLET_SLOT_X,
+          sizeD: Number(p.sizeD) || PALLET_DEPTH_M,
+          sizeH: Number(p.sizeH) || PALLET_H,
+        }))
+      : [];
+    const rawBoxes: Box[] = Array.isArray(snap.boxes)
+      ? snap.boxes.map((b): Box => ({
+          ...b,
+          shelfId: b.shelfId ?? null,
+          roomId: typeof b.roomId === 'string' ? b.roomId : (b.shelfId ? normalizedShelves.find((s) => s.id === b.shelfId)?.roomId : DEFAULT_ROOM.id) ?? DEFAULT_ROOM.id,
+          floorIndex: Math.max(0, Math.floor(Number(b.floorIndex ?? (b.shelfId ? normalizedShelves.find((s) => s.id === b.shelfId)?.floorIndex : 0)) || 0)),
+          groundPosition: Array.isArray(b.groundPosition) ? b.groundPosition : null,
+          condition: b.condition === 'damaged' ? 'damaged' : 'normal',
+        }))
+      : [];
+    const rawItems = Array.isArray(snap.items) ? snap.items : [];
+    const itemCountsByBoxId = new Map<string, number>();
+    rawItems.forEach((i) => {
+      if (!i.boxId) return;
+      itemCountsByBoxId.set(i.boxId, (itemCountsByBoxId.get(i.boxId) ?? 0) + 1);
+    });
+    const technicalGroundBoxIds = new Set(
+      rawBoxes
+        .filter(
+          (b) =>
+            !b.shelfId &&
+            b.groundPosition &&
+            /^Коробка\s+\d+$/i.test(String(b.name).trim()) &&
+            (itemCountsByBoxId.get(b.id) ?? 0) > 0,
+        )
+        .map((b) => b.id),
+    );
+    const boxesById = new Map(rawBoxes.map((b) => [b.id, b]));
+    const shelvesById = new Map(normalizedShelves.map((s) => [s.id, s]));
+    const normalizedItems: WarehouseItem[] = rawItems
+      ? rawItems.map((i): WarehouseItem => ({
+          ...i,
+          name: ONE_C_ID_PLACEHOLDER_RE.test(String(i.name ?? '').trim()) ? '' : i.name,
+          roomId:
+            typeof i.roomId === 'string'
+              ? i.roomId
+              : i.boxId
+                ? boxesById.get(i.boxId)?.roomId ?? DEFAULT_ROOM.id
+                : i.palletId
+                  ? normalizedPallets.find((p) => p.id === i.palletId)?.roomId ?? DEFAULT_ROOM.id
+                  : i.shelfId
+                    ? shelvesById.get(i.shelfId)?.roomId ?? DEFAULT_ROOM.id
+                  : DEFAULT_ROOM.id,
+          floorIndex: Math.max(
+            0,
+            Math.floor(
+              Number(
+                i.floorIndex ??
+                  (i.boxId
+                    ? boxesById.get(i.boxId)?.floorIndex
+                    : i.palletId
+                      ? normalizedPallets.find((p) => p.id === i.palletId)?.floorIndex
+                      : i.shelfId
+                        ? shelvesById.get(i.shelfId)?.floorIndex
+                      : 0),
+              ) || 0,
+            ),
+          ),
+          kind: i.kind === 'coil' ? 'coil' : 'product',
+          coilStackId: i.kind === 'coil' ? i.coilStackId ?? i.id : null,
+          boxId: i.boxId && technicalGroundBoxIds.has(i.boxId) ? null : i.boxId,
+          shelfId: i.shelfId ?? null,
+          shelfLevel: Math.max(0, Math.floor(Number(i.shelfLevel) || 0)),
+          shelfSlot: Math.max(0, Math.floor(Number(i.shelfSlot) || 0)),
+          groundPosition:
+            Array.isArray(i.groundPosition)
+              ? i.groundPosition
+              : i.boxId && technicalGroundBoxIds.has(i.boxId)
+                ? boxesById.get(i.boxId)?.groundPosition ?? null
+                : null,
+        }))
+      : [];
+    const normalizedBoxes = rawBoxes.filter((b) => !technicalGroundBoxIds.has(b.id));
+    const rooms: WarehouseRoom[] = Array.isArray(snap.rooms) && snap.rooms.length > 0
+      ? snap.rooms
+          .filter((room) => room && typeof room.id === 'string')
+          .map((room) => ({
+            id: String(room.id),
+            name: String(room.name || 'Помещение').slice(0, 80),
+            floors: clamp(Math.floor(Number(room.floors) || 1), 1, 12),
+          }))
+      : [DEFAULT_ROOM];
+    const activeRoom = rooms.find((room) => room.id === snap.activeRoomId) ?? rooms[0];
+    const activeFloorIndex = clamp(Math.floor(Number(snap.activeFloorIndex) || 0), 0, activeRoom.floors - 1);
+    const sceneObjects: WarehouseSceneObject[] = Array.isArray(snap.sceneObjects)
+      ? snap.sceneObjects
+          .filter((object) => object && typeof object.id === 'string' && SCENE_OBJECT_KINDS.includes(object.kind))
+          .map((object) => ({
+            id: String(object.id),
+            kind: object.kind,
+            name: String(object.name || SCENE_OBJECT_LABELS[object.kind]).slice(0, 80),
+            roomId: rooms.some((room) => room.id === object.roomId) ? object.roomId : activeRoom.id,
+            floorIndex: clamp(Math.floor(Number(object.floorIndex) || 0), 0, (rooms.find((room) => room.id === object.roomId)?.floors ?? activeRoom.floors) - 1),
+            position: Array.isArray(object.position)
+              ? [Number(object.position[0]) || 0, Number(object.position[1]) || 0, Number(object.position[2]) || 0]
+              : [0, 0, 0],
+            rotation: Number(object.rotation) || 0,
+            scale: Array.isArray(object.scale)
+              ? [Number(object.scale[0]) || 1, Number(object.scale[1]) || 1, Number(object.scale[2]) || 1]
+              : [1, 1, 1],
+          }))
+      : [];
+
     set({
-      shelves: Array.isArray(snap.shelves) ? snap.shelves : [],
-      pallets: Array.isArray(snap.pallets) ? snap.pallets : [],
-      items: Array.isArray(snap.items) ? snap.items : [],
+      shelves: normalizedShelves,
+      pallets: normalizedPallets,
+      boxes: normalizedBoxes,
+      items: normalizedItems,
       layerAddTargetByPallet:
         snap.layerAddTargetByPallet && typeof snap.layerAddTargetByPallet === 'object'
           ? snap.layerAddTargetByPallet
           : {},
       pendingItemDims: pending,
       floorZones,
+      floorPlan: normalizeFloorPlan(snap.floorPlan),
+      rooms,
+      activeRoomId: activeRoom.id,
+      activeFloorIndex,
+      sceneObjects,
       gpsHome: Array.isArray(snap.gpsHome) ? snap.gpsHome : null,
       selectedShelfId: null,
       selectedItemId: null,
+      selectedObjectType: null,
+      itemInfoOpen: false,
+      highlightedItemId: null,
+      highlightedObjectType: null,
       addItemTargetPalletId: null,
       mobileInfoPanelOpen: false,
       userLocationPickMode: false,
       navigationUserPosition: null,
       navigationTargetPosition: null,
       zoneDrawFirstCorner: null,
+      zoneDrawCurrentPoint: null,
     });
   },
 
@@ -879,6 +2091,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     set({
       shelves: [],
       pallets: [],
+      boxes: [],
       items: [],
       layerAddTargetByPallet: {},
       pendingItemDims: getDefaultPendingItemDims(),
@@ -886,6 +2099,10 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       cameraViewMode: 'overview',
       selectedShelfId: null,
       selectedItemId: null,
+      selectedObjectType: null,
+      itemInfoOpen: false,
+      highlightedItemId: null,
+      highlightedObjectType: null,
       addItemTargetPalletId: null,
       mobileInfoPanelOpen: false,
       userLocationPickMode: false,
@@ -894,7 +2111,14 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       gpsHome: null,
       gpsCurrent: null,
       floorZones: [],
+      floorPlan: DEFAULT_FLOOR_PLAN,
+      rooms: [DEFAULT_ROOM],
+      activeRoomId: DEFAULT_ROOM.id,
+      activeFloorIndex: 0,
+      sceneObjects: [],
+      selectedSceneObjectKind: 'wall',
       zoneDrawFirstCorner: null,
+      zoneDrawCurrentPoint: null,
       selectedZoneKind: 'free',
     });
   },
@@ -1124,7 +2348,7 @@ function tryParseSmartspaceObject(o: unknown): ParsedItemQr | null {
   return { kind: 'item', id, embedded };
 }
 
-/** Вытащить obj_N из URL (путь или query) */
+/** Вытащить id товара из URL (путь или query) */
 function tryParseIdFromUrlString(s: string): ParsedItemQr | null {
   const t = s.trim();
   if (!t.includes('://') && !t.startsWith('//')) return null;
@@ -1144,6 +2368,25 @@ function tryParseIdFromUrlString(s: string): ParsedItemQr | null {
           embedded: {
             id,
             name: 'Товар',
+            description: '',
+            widthMm: 0,
+            depthMm: 0,
+            heightMm: 0,
+            weightKg: 0,
+          },
+        };
+      }
+    }
+    const publicItemMatch = u.pathname.match(/\/public\/item\/([^/?#]+)/i);
+    if (publicItemMatch) {
+      const id = normalizeQrId(decodeURIComponent(publicItemMatch[1]));
+      if (id) {
+        return {
+          kind: 'item',
+          id,
+          embedded: {
+            id,
+            name: id,
             description: '',
             widthMm: 0,
             depthMm: 0,
@@ -1291,40 +2534,19 @@ export function parseItemQrPayload(raw: string): ParsedItemQr {
 
 /** Полезная нагрузка для QR (сканер / внешние системы) */
 export function buildItemQrPayload(
-  item: Pick<WarehouseItem, 'id' | 'name' | 'description' | 'sizeW' | 'sizeD' | 'sizeH' | 'weightKg'>,
+  item: { id: string; name?: string },
+  companyId?: number | null,
 ): string {
-  return JSON.stringify({
-    v: 1,
-    type: 'smartspace-item',
-    id: item.id,
-    name: item.name,
-    description: item.description ?? '',
-    widthMm: Math.round(item.sizeW * 1000),
-    depthMm: Math.round(item.sizeD * 1000),
-    heightMm: Math.round(item.sizeH * 1000),
-    weightKg: Number(item.weightKg ?? 0),
-  });
+  const name = String(item.name || item.id).trim();
+  if (!name || ONE_C_ID_PLACEHOLDER_RE.test(name)) return '';
+  if (typeof window === 'undefined') return name;
+  const companyQuery = companyId ? `?companyId=${encodeURIComponent(String(companyId))}` : '';
+  return `${window.location.origin}/public/item/${encodeURIComponent(name)}${companyQuery}`;
 }
 
 /** Предпросмотр QR до сохранения товара на палету */
 export function buildDraftItemQrPayload(p: {
   name: string;
-  description?: string;
-  sizeW: number;
-  sizeD: number;
-  sizeH: number;
-  weightKg?: number;
 }): string {
-  return JSON.stringify({
-    v: 1,
-    type: 'smartspace-item',
-    status: 'draft',
-    id: null,
-    name: p.name.trim().length > 0 ? p.name.trim() : 'Товар',
-    description: p.description ?? '',
-    widthMm: Math.round(p.sizeW * 1000),
-    depthMm: Math.round(p.sizeD * 1000),
-    heightMm: Math.round(p.sizeH * 1000),
-    weightKg: Number(p.weightKg ?? 0),
-  });
+  return p.name.trim();
 }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Smartspace SQLite database backup
+After=smartspace-api.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/smartspace-db-backup.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

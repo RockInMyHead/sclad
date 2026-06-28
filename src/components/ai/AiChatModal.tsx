@@ -7,10 +7,19 @@ import { toast } from 'sonner';
 
 type ChatMsg = { role: 'user' | 'assistant'; content: string };
 
-const BG = '#181818';
-
 const inputClass =
-  'w-full min-h-[72px] rounded-[4px] border border-[#66473B] bg-transparent px-4 py-3 text-sm font-normal text-[#EBDCC4] outline-none placeholder:text-[#66473B] focus-visible:border-[#DC9F85] focus-visible:ring-1 focus-visible:ring-[#DC9F85]';
+  'w-full min-h-[72px] rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-normal text-slate-900 outline-none placeholder:text-slate-400 focus-visible:border-sky-500 focus-visible:ring-1 focus-visible:ring-sky-500';
+
+function stripMarkdown(text: string) {
+  return text
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*[-*]\s+/gm, '')
+    .replace(/^\s*\d+\.\s+/gm, '')
+    .trim();
+}
 
 export const AiChatModal = ({
   open,
@@ -32,12 +41,12 @@ export const AiChatModal = ({
 
   const canSend = useMemo(() => !!token && !loading && draft.trim().length > 0, [token, loading, draft]);
 
-  const send = async () => {
+  const send = async (textOverride?: string) => {
     if (!token) {
       toast.error('Нужна сессия');
       return;
     }
-    const text = draft.trim();
+    const text = (textOverride ?? draft).trim();
     if (!text) return;
     setDraft('');
     const next = [...messages, { role: 'user', content: text } as const];
@@ -54,7 +63,7 @@ export const AiChatModal = ({
       });
       const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
       if (!res.ok) throw new Error(data.error || 'Ошибка ИИ');
-      setMessages([...next, { role: 'assistant', content: data.reply || '(пустой ответ)' }]);
+      setMessages([...next, { role: 'assistant', content: stripMarkdown(data.reply || '(пустой ответ)') }]);
     } catch (e) {
       toast.error(String(e instanceof Error ? e.message : 'Ошибка ИИ'));
       setMessages(next);
@@ -67,71 +76,69 @@ export const AiChatModal = ({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={
-          'max-h-[90vh] overflow-y-auto border border-[#66473B] bg-[#181818] p-6 pt-12 text-[#EBDCC4] shadow-none sm:max-w-2xl sm:rounded-[4px] ' +
-          '[&>button.absolute]:text-[#B6A596] [&>button.absolute]:opacity-90 [&>button.absolute]:transition-colors ' +
-          '[&>button.absolute]:hover:bg-[#35211A] [&>button.absolute]:hover:text-[#EBDCC4]'
+          'max-h-[90vh] overflow-y-auto border border-white/70 bg-[linear-gradient(180deg,rgba(255,255,255,0.98)_0%,rgba(248,251,255,0.95)_100%)] p-5 pt-12 text-slate-900 shadow-[0_24px_80px_rgba(15,23,42,0.12)] sm:max-w-2xl sm:rounded-[2rem] backdrop-blur-md ' +
+          '[&>button.absolute]:text-slate-500 [&>button.absolute]:opacity-90 [&>button.absolute]:transition-colors ' +
+          '[&>button.absolute]:hover:bg-slate-100 [&>button.absolute]:hover:text-slate-900'
         }
       >
-        <div className="mb-1 flex items-center gap-3">
-          <div className="h-px w-4 bg-[#DC9F85]" aria-hidden />
-          <span className="font-['General_Sans'] text-[10px] font-medium uppercase tracking-[0.32em] text-[#35211A] md:text-[11px]">
-            ИИ
-          </span>
-        </div>
-
-        <DialogHeader className="space-y-3 border-b border-[#35211A] pb-5 text-left">
-          <DialogTitle className="font-['Clash_Grotesk'] text-xl font-bold uppercase leading-tight tracking-tight text-[#EBDCC4] md:text-2xl">
-            <span className="flex items-center gap-3">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[#66473B] bg-[#141414]">
-                <Bot className="h-5 w-5 text-[#DC9F85]" strokeWidth={1.75} />
+        <DialogHeader className="space-y-3 border-b border-slate-200 pb-4 text-left">
+          <DialogTitle className="text-xl font-black leading-tight tracking-tight text-slate-950 md:text-2xl">
+            <span className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-sky-100 bg-sky-50">
+                <Bot className="h-5 w-5 text-sky-700" strokeWidth={1.75} />
               </span>
-              ИИ‑директор склада
+              <span className="block">
+                ИИ-директор склада
+                <span className="mt-1 block text-sm font-medium leading-relaxed text-slate-500 normal-case tracking-normal">
+                  Товар, количество, место хранения, нагрузка.
+                </span>
+              </span>
             </span>
           </DialogTitle>
-          <DialogDescription className="font-['General_Sans'] text-sm font-light leading-relaxed text-[#B6A596]">
-            ИИ видит состояние склада из БД: товары, местоположение, количества, нагрузку (по весам).
+          <DialogDescription className="sr-only">
+            ИИ видит состояние склада из БД: товары, местоположение, количества, нагрузку по весам.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="max-h-[52vh] space-y-2 overflow-y-auto rounded-[4px] border border-[#66473B] bg-[#141414] p-3">
+        <div className="mt-4 max-h-[52vh] space-y-3 overflow-y-auto rounded-[1.5rem] border border-slate-200 bg-slate-50 p-3 sm:p-4">
           {messages.map((m, idx) => (
             <div
               key={idx}
               className={
                 m.role === 'user'
-                  ? 'ml-auto w-fit max-w-[92%] rounded-[4px] border border-[#66473B] bg-[#35211A] px-3 py-2.5 text-sm text-[#EBDCC4]'
-                  : 'mr-auto w-fit max-w-[92%] rounded-[4px] border border-[#66473B] border-l-[3px] border-l-[#DC9F85] bg-[#181818] px-3 py-2.5 text-sm text-[#B6A596]'
+                  ? 'ml-auto w-fit max-w-[92%] rounded-[1.15rem] border border-slate-950/90 bg-slate-950 px-4 py-3 text-sm text-white'
+                  : 'mr-auto w-fit max-w-[92%] rounded-[1.15rem] border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700'
               }
             >
               <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
             </div>
           ))}
           {loading && (
-            <div className="mr-auto w-fit max-w-[92%] rounded-[4px] border border-[#66473B] border-l-[3px] border-l-[#DC9F85] bg-[#181818] px-3 py-2.5 text-sm text-[#B6A596]">
+            <div className="mr-auto w-fit max-w-[92%] rounded-[1.15rem] border border-slate-200 bg-white px-4 py-3 text-sm text-slate-500">
               <span className="inline-block animate-pulse">Думаю…</span>
             </div>
           )}
         </div>
 
-        <div className="space-y-3 pt-1">
+        <div className="space-y-3 pt-4">
           <Textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Например: Где находится «Гайка М12»? Сколько штук? Какая нагрузка на ярус 2 у стеллажа 1?"
+            placeholder="Спросите о товаре, количестве, месте хранения или нагрузке…"
             className={inputClass}
             onKeyDown={(e) => {
               if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') void send();
             }}
           />
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="font-['General_Sans'] text-[10px] font-medium uppercase tracking-[0.2em] text-[#35211A]">
-              Отправка: Ctrl / ⌘ + Enter
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+              Ctrl / ⌘ + Enter
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={() => onOpenChange(false)}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[4px] border border-[#66473B] bg-transparent px-4 font-['Clash_Grotesk'] text-[11px] font-bold uppercase tracking-[0.15em] text-[#B6A596] transition-colors hover:bg-[#35211A] hover:text-[#EBDCC4]"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-[11px] font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
               >
                 <X className="h-4 w-4 shrink-0" strokeWidth={2} />
                 Закрыть
@@ -140,11 +147,11 @@ export const AiChatModal = ({
                 type="button"
                 disabled={!canSend}
                 onClick={() => void send()}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-[4px] border-0 px-5 font-['Clash_Grotesk'] text-[11px] font-bold uppercase tracking-[0.18em] transition-opacity disabled:opacity-40"
-                style={{ backgroundColor: '#DC9F85', color: BG }}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border-0 px-5 text-[11px] font-medium text-white transition-opacity disabled:opacity-40"
+                style={{ backgroundColor: '#0f172a' }}
               >
                 <Send className="h-4 w-4 shrink-0" strokeWidth={2} />
-                Отправить
+                {loading ? 'Думаю...' : 'Отправить'}
               </button>
             </div>
           </div>

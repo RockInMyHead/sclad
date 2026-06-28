@@ -1,8 +1,7 @@
-import { useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
-import { useLayoutEffect, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import { useCallback, useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import { OrbitControls as OrbitControlsClass } from 'three-stdlib';
 import { useWarehouseStore } from '@/store/warehouseStore';
 
 /** Фиксированный изометрический обзор пола 40×40 м (ближе, чем раньше, чтобы пол заполнял кадр) */
@@ -25,71 +24,72 @@ const lastOverview = {
 /** Обзор: панорама (экранные X/Y) и зум, без вращения сцены. Обход: полные OrbitControls. */
 export function WarehouseCameraRig() {
   const viewMode = useWarehouseStore((s) => s.cameraViewMode);
-  const { camera } = useThree();
-  const controlsRef = useRef<OrbitControlsImpl>(null);
+  const { camera, gl } = useThree();
+  const controls = useMemo(() => new OrbitControlsClass(camera, gl.domElement), [camera, gl.domElement]);
 
-  useLayoutEffect(() => {
-    const ctrl = controlsRef.current;
+  useEffect(() => {
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.enablePan = true;
+    controls.enableZoom = true;
+    controls.enableRotate = viewMode !== 'overview';
+    controls.minDistance = viewMode === 'overview' ? 8 : 3;
+    controls.maxDistance = viewMode === 'overview' ? 58 : 50;
+    controls.rotateSpeed = 0.65;
+    controls.panSpeed = viewMode === 'overview' ? 0.7 : 0.75;
+    controls.zoomSpeed = 0.85;
+    controls.mouseButtons = viewMode === 'overview'
+      ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
+      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    controls.touches = {
+      ONE: viewMode === 'overview' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
+  }, [controls, viewMode]);
+
+  useEffect(() => {
+    return () => {
+      controls.dispose();
+    };
+  }, [controls]);
+
+  useEffect(() => {
     if (viewMode === 'overview') {
       camera.position.copy(lastOverview.position);
       camera.up.set(0, 1, 0);
-      if (ctrl) {
-        ctrl.target.copy(lastOverview.target);
-        ctrl.update();
-      } else {
-        camera.lookAt(lastOverview.target);
-      }
+      controls.target.copy(lastOverview.target);
+      controls.update();
       camera.updateProjectionMatrix();
       return;
     }
     camera.position.copy(lastFree.position);
     camera.up.set(0, 1, 0);
-    if (ctrl) {
-      ctrl.target.copy(lastFree.target);
-      ctrl.update();
-    }
-  }, [viewMode, camera]);
+    controls.target.copy(lastFree.target);
+    controls.update();
+  }, [viewMode, camera, controls]);
 
-  const persistCamera = () => {
-    const ctrl = controlsRef.current;
-    if (!ctrl) return;
+  const persistCamera = useCallback(() => {
     if (viewMode === 'overview') {
       lastOverview.position.copy(camera.position);
-      lastOverview.target.copy(ctrl.target);
+      lastOverview.target.copy(controls.target);
     } else {
       lastFree.position.copy(camera.position);
-      lastFree.target.copy(ctrl.target);
+      lastFree.target.copy(controls.target);
     }
-  };
+  }, [camera, controls, viewMode]);
 
-  const isOverview = viewMode === 'overview';
+  useFrame(() => {
+    controls.update();
+  });
 
-  return (
-    <OrbitControls
-      ref={controlsRef}
-      makeDefault
-      enableRotate={!isOverview}
-      enablePan
-      enableZoom
-      enableDamping
-      dampingFactor={0.08}
-      maxPolarAngle={Math.PI / 2.1}
-      minDistance={isOverview ? 8 : 3}
-      maxDistance={isOverview ? 58 : 50}
-      rotateSpeed={0.65}
-      panSpeed={isOverview ? 0.7 : 0.75}
-      zoomSpeed={0.85}
-      mouseButtons={
-        isOverview
-          ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
-          : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }
-      }
-      touches={{
-        ONE: isOverview ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
-        TWO: THREE.TOUCH.DOLLY_PAN,
-      }}
-      onChange={persistCamera}
-      onEnd={persistCamera}
-    />
-  );
+  useEffect(() => {
+    controls.addEventListener('change', persistCamera);
+    controls.addEventListener('end', persistCamera);
+    return () => {
+      controls.removeEventListener('change', persistCamera);
+      controls.removeEventListener('end', persistCamera);
+    };
+  }, [controls, persistCamera]);
+
+  return null;
 }

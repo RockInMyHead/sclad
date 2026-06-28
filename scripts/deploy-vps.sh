@@ -2,11 +2,11 @@
 # Аккуратный деплой на VPS: фронт dist + код server, без затирания .env и БД.
 # Требуется: ssh-доступ, на сервере путь как у DEPLOY_PATH, systemd-юнит (по умолчанию smartspace-api).
 #
-# Продакшен в этом проекте: root@159.194.211.2, путь /var/www/smartspace-builder, юнит smartspace-api.
+# Продакшен в этом проекте: root@159.194.215.13, путь /var/www/smartspace-builder, юнит smartspace-api.
 # На Mac для этого хоста обычно нужен ключ ~/.ssh/id_ed25519_vps (не дефолтный id_ed25519).
 #
 # Пример:
-#   export DEPLOY_HOST=159.194.211.2
+#   export DEPLOY_HOST=159.194.215.13
 #   export DEPLOY_USER=root
 #   export DEPLOY_PATH=/var/www/smartspace-builder
 #   export DEPLOY_SSH_KEY=~/.ssh/id_ed25519_vps   # опционально; если файл есть — подставится сам
@@ -39,7 +39,7 @@ if [[ -n "$DEPLOY_SSH_KEY" ]]; then
 fi
 
 echo "==> Сборка фронта (локально)…"
-npm ci
+npm install
 npm run build
 
 echo "==> dist → $REMOTE:$DEPLOY_PATH/dist/"
@@ -65,4 +65,4 @@ sudo systemctl restart "${SMARTSPACE_SERVICE}"
 sudo systemctl is-active --quiet "${SMARTSPACE_SERVICE}" && echo "OK: ${SMARTSPACE_SERVICE} active" || { echo "FAIL: service not active"; sudo systemctl status "${SMARTSPACE_SERVICE}" --no-pager -l; exit 1; }
 EOF
 
-echo "==> Готово: https://${DEPLOY_HOST}/ (самоподписанный сертификат — браузер может предупредить) или ваш домен за nginx."
+echo "==> Готово: https://open-factory.ru/ (или https://${DEPLOY_HOST}/)"

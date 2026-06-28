@@ -61,10 +61,39 @@
   body {
     @apply bg-background text-foreground font-sans;
     font-family: 'Inter', sans-serif;
+    min-width: 320px;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, h4, h5, h6 {
     font-family: 'JetBrains Mono', monospace;
+  }
+}
+
+@layer base {
+  button,
+  input,
+  select,
+  textarea {
+    max-width: 100%;
+  }
+
+  button {
+    min-width: 0;
+  }
+
+  button > span,
+  a > span {
+    min-width: 0;
+  }
+}
+
+@layer utilities {
+  @media (max-width: 640px) {
+    .mobile-safe-text {
+      overflow-wrap: anywhere;
+      word-break: normal;
+    }
   }
 }
 

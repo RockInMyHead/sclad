@@ -1,5 +1,6 @@
 import { useRef, useMemo } from 'react';
 import {
+  Box,
   Pallet,
   Shelf,
   WarehouseItem,
@@ -9,76 +10,104 @@ import {
   PALLET_DEPTH_M,
   PALLET_H,
   getItemGridPos,
+  getShelfPalletSlotWidth,
+  getShelfPalletSlotX,
+  getShelfSlotCount,
+  getPalletRenderSize,
   RACK_SPECS,
   MIN_ITEM_DIM_M,
+  buildShelfItemTargetId,
+  getShelfLevelY,
+  getShelfTotalHeight,
 } from '@/store/warehouseStore';
-import { useIsAdmin } from '@/store/authStore';
+import { useCanEditWarehouse } from '@/store/authStore';
 import { ThreeEvent } from '@react-three/fiber';
 import { Group } from 'three';
+import { BoxMesh } from './BoxMesh';
 
 interface ShelfMeshProps {
   shelf: Shelf;
   pallets: Pallet[];
+  boxes: Box[];
   items: WarehouseItem[];
 }
 
 const SHELF_BEAM_H = 0.06;
-const SHELF_DEPTH = 1.28;
 const POST_SIZE = 0.08;
 const ITEM_RENDER_GAP = 0.002;
 
 const PALLET_COLOR = '#a67c52';
 const PALLET_SLAT_COLOR = '#c4935a';
 
-export const ShelfMesh = ({ shelf, pallets, items }: ShelfMeshProps) => {
+export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
   const groupRef = useRef<Group>(null);
-  const isAdmin = useIsAdmin();
+  const canEditWarehouse = useCanEditWarehouse();
   const selectedTool = useWarehouseStore((s) => s.selectedTool);
   const selectedShelfId = useWarehouseStore((s) => s.selectedShelfId);
+  const selectedItemId = useWarehouseStore((s) => s.selectedItemId);
+  const selectedObjectType = useWarehouseStore((s) => s.selectedObjectType);
+  const highlightedItemId = useWarehouseStore((s) => s.highlightedItemId);
+  const highlightedObjectType = useWarehouseStore((s) => s.highlightedObjectType);
   const selectShelf = useWarehouseStore((s) => s.selectShelf);
   const selectItem = useWarehouseStore((s) => s.selectItem);
   const removeShelf = useWarehouseStore((s) => s.removeShelf);
   const removePallet = useWarehouseStore((s) => s.removePallet);
+  const removeBox = useWarehouseStore((s) => s.removeBox);
   const removeItem = useWarehouseStore((s) => s.removeItem);
   const addPallet = useWarehouseStore((s) => s.addPallet);
+  const addBox = useWarehouseStore((s) => s.addBox);
   const openAddItemDialog = useWarehouseStore((s) => s.openAddItemDialog);
   const isSelected = selectedShelfId === shelf.id;
+  const focusedObjectType = selectedObjectType || highlightedObjectType;
+  const focusedItemId = focusedObjectType === 'item' ? selectedItemId || highlightedItemId : null;
+  const focusMode = Boolean(focusedItemId);
 
   const rack = RACK_SPECS[shelf.rackType];
-  const levelH = shelf.levelHeight;
   const tiers = shelf.beamTiers;
+  const shelfDepth = shelf.depth ?? PALLET_DEPTH_M;
+  const slotCount = getShelfSlotCount(shelf);
+  const slotW = getShelfPalletSlotWidth(shelf);
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (selectedTool === 'select') selectShelf(shelf.id);
-    else if (selectedTool === 'delete' && isAdmin) removeShelf(shelf.id);
+    else if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id);
   };
 
-  const handleShelfClick = (level: number) => (e: ThreeEvent<MouseEvent>) => {
+  const handleShelfClick = (level: number, slot?: number) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
+    if (selectedTool === 'delete' && canEditWarehouse) { removeShelf(shelf.id); return; }
+    if (!canEditWarehouse) {
+      if (selectedTool === 'select') selectShelf(shelf.id);
+      return;
+    }
     if (selectedTool === 'pallet') addPallet(shelf.id, level);
+    else if (selectedTool === 'box') addBox(shelf.id, level);
+    else if (selectedTool === 'item') openAddItemDialog(buildShelfItemTargetId(shelf.id, level, slot ?? 0));
     else if (selectedTool === 'select') selectShelf(shelf.id);
   };
 
   const handlePalletClick = (palletId: string) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (selectedTool === 'item') openAddItemDialog(palletId);
-    else if (selectedTool === 'delete') removePallet(palletId);
-    else if (selectedTool === 'select') selectShelf(shelf.id);
+    if (selectedTool === 'item' && canEditWarehouse) openAddItemDialog(palletId);
+    else if (selectedTool === 'delete' && canEditWarehouse) removePallet(palletId);
+    else if (selectedTool === 'select') selectItem(palletId, 'pallet');
   };
 
   const handleItemClick = (id: string) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (selectedTool === 'select') selectItem(id);
-    else if (selectedTool === 'delete') removeItem(id);
-    else if (selectedTool === 'item') {
+    else if (selectedTool === 'delete' && canEditWarehouse) removeItem(id);
+    else if (selectedTool === 'item' && canEditWarehouse) {
       const found = items.find((i) => i.id === id);
-      if (found) openAddItemDialog(found.palletId);
+      if (found?.shelfId && !found.boxId && !found.palletId) {
+        openAddItemDialog(buildShelfItemTargetId(found.shelfId, found.shelfLevel ?? 0, found.shelfSlot ?? 0));
+      } else if (found) openAddItemDialog(found.boxId || found.palletId!);
     }
   };
 
-  const postColor = isSelected ? '#3b82f6' : rack.postColor;
-  const shelfColor = isSelected ? '#2563eb' : rack.beamAccent;
+  const postColor = focusMode ? '#94a3b8' : isSelected ? '#3b82f6' : rack.postColor;
+  const shelfColor = focusMode ? '#cbd5e1' : isSelected ? '#2563eb' : rack.beamAccent;
 
   const palletsByLevel = useMemo(() => {
     const map = new Map<number, Pallet[]>();
@@ -91,8 +120,32 @@ export const ShelfMesh = ({ shelf, pallets, items }: ShelfMeshProps) => {
     return map;
   }, [pallets]);
 
-  const totalHeight = tiers * levelH;
-  const firstSlotCenterX = -shelf.width / 2 + BEAM_SIDE_MARGIN_M + PALLET_SLOT_X / 2;
+  const boxesByLevel = useMemo(() => {
+    const map = new Map<number, Box[]>();
+    boxes.forEach((b) => {
+      const arr = map.get(b.shelfLevel) || [];
+      arr.push(b);
+      map.set(b.shelfLevel, arr);
+    });
+    map.forEach((arr) => arr.sort((a, b) => a.position - b.position));
+    return map;
+  }, [boxes]);
+
+  const directItemsByLevel = useMemo(() => {
+    const map = new Map<number, WarehouseItem[]>();
+    items
+      .filter((item) => !item.palletId && !item.boxId && item.shelfId === shelf.id)
+      .forEach((item) => {
+        const level = item.shelfLevel ?? 0;
+        const arr = map.get(level) || [];
+        arr.push(item);
+        map.set(level, arr);
+      });
+    map.forEach((arr) => arr.sort((a, b) => (a.shelfSlot ?? 0) - (b.shelfSlot ?? 0) || a.layer - b.layer || a.position - b.position));
+    return map;
+  }, [items, shelf.id]);
+
+  const totalHeight = getShelfTotalHeight(shelf);
 
   return (
     <group
@@ -103,14 +156,19 @@ export const ShelfMesh = ({ shelf, pallets, items }: ShelfMeshProps) => {
     >
       {/* Posts */}
       {[
-        [-shelf.width / 2, SHELF_DEPTH / 2],
-        [shelf.width / 2, SHELF_DEPTH / 2],
-        [-shelf.width / 2, -SHELF_DEPTH / 2],
-        [shelf.width / 2, -SHELF_DEPTH / 2],
+        [-shelf.width / 2, shelfDepth / 2],
+        [shelf.width / 2, shelfDepth / 2],
+        [-shelf.width / 2, -shelfDepth / 2],
+        [shelf.width / 2, -shelfDepth / 2],
       ].map(([x, z], i) => (
-        <mesh key={`post-${i}`} position={[x, totalHeight / 2, z]} castShadow>
+        <mesh
+          key={`post-${i}`}
+          position={[x, totalHeight / 2, z]}
+          castShadow
+          onClick={(e) => { e.stopPropagation(); if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id); else if (selectedTool === 'select') selectShelf(shelf.id); }}
+        >
           <boxGeometry args={[POST_SIZE, totalHeight, POST_SIZE]} />
-          <meshStandardMaterial color={postColor} metalness={0.12} roughness={0.42} />
+          <meshStandardMaterial color={selectedTool === 'delete' ? '#ef4444' : postColor} metalness={0.12} roughness={0.42} />
         </mesh>
       ))}
 
@@ -118,12 +176,12 @@ export const ShelfMesh = ({ shelf, pallets, items }: ShelfMeshProps) => {
       {Array.from({ length: tiers }).map((_, level) => (
         <mesh
           key={`beam-${level}`}
-          position={[0, level * levelH, 0]}
+          position={[0, getShelfLevelY(shelf, level), 0]}
           castShadow
           receiveShadow
           onClick={handleShelfClick(level)}
         >
-          <boxGeometry args={[shelf.width + POST_SIZE, SHELF_BEAM_H, SHELF_DEPTH + POST_SIZE]} />
+          <boxGeometry args={[shelf.width + POST_SIZE, SHELF_BEAM_H, shelfDepth + POST_SIZE]} />
           <meshStandardMaterial color={shelfColor} metalness={0.08} roughness={0.52} />
         </mesh>
       ))}
@@ -131,79 +189,184 @@ export const ShelfMesh = ({ shelf, pallets, items }: ShelfMeshProps) => {
       {/* Палеты + товары */}
       {Array.from({ length: tiers }).map((_, level) => {
         const levelPallets = palletsByLevel.get(level);
-        if (!levelPallets || levelPallets.length === 0) return null;
+        const levelBoxes = boxesByLevel.get(level) || [];
+        const levelDirectItems = directItemsByLevel.get(level) || [];
 
-        const beamTopY = level * levelH + SHELF_BEAM_H / 2;
-        const palletBottomY = beamTopY + 0.004;
-
-        return levelPallets.map((pallet, idx) => {
-          const px = firstSlotCenterX + idx * PALLET_SLOT_X;
-          const py = palletBottomY + PALLET_H / 2;
-          const palletItems = items.filter((i) => i.palletId === pallet.id);
-
-          const sortedLayers = [...new Set(palletItems.map((i) => i.layer))].sort((a, b) => a - b);
-          const layerBottomY = new Map<number, number>();
-          let deckTop = PALLET_H;
-          for (const L of sortedLayers) {
-            layerBottomY.set(L, deckTop);
-            const heights = palletItems.filter((i) => i.layer === L).map((i) => i.sizeH);
-            const maxH = heights.length > 0 ? Math.max(...heights) : MIN_ITEM_DIM_M;
-            deckTop += maxH + 0.005;
-          }
-
-          return (
-            <group key={pallet.id} position={[px, py, 0]}>
-              <mesh castShadow receiveShadow onClick={handlePalletClick(pallet.id)}>
-                <boxGeometry args={[PALLET_SLOT_X, PALLET_H, PALLET_DEPTH_M]} />
-                <meshStandardMaterial color={PALLET_COLOR} roughness={0.85} metalness={0.05} />
-              </mesh>
-
-              {[-1, 0, 1].map((si) => (
+        // Палеты стоят на верхней грани балки текущего уровня
+        const palletBottomY = getShelfLevelY(shelf, level) + SHELF_BEAM_H / 2 + 0.002;
+        const boxesDirectlyOnBeam = levelBoxes.filter(b => !b.parentPalletId);
+        
+        return (
+          <group key={`level-${level}`}>
+            {Array.from({ length: slotCount }).map((_, slotIdx) => {
+              const occupied = (levelPallets || []).some((p) => p.position === slotIdx) ||
+                levelBoxes.some((b) => !b.parentPalletId && b.position === slotIdx) ||
+                levelDirectItems.some((item) => (item.shelfSlot ?? 0) === slotIdx);
+              if (occupied) return null;
+              return (
                 <mesh
-                  key={`slat-${si}`}
-                  position={[0, PALLET_H / 2 + 0.006, si * (PALLET_DEPTH_M * 0.32)]}
+                  key={`slot-${level}-${slotIdx}`}
+                  position={[getShelfPalletSlotX(shelf, slotIdx), palletBottomY + 0.012, 0]}
+                  onClick={handleShelfClick(level, slotIdx)}
                 >
-                  <boxGeometry args={[PALLET_SLOT_X - 0.015, 0.008, PALLET_DEPTH_M * 0.22]} />
-                  <meshStandardMaterial color={PALLET_SLAT_COLOR} roughness={0.95} metalness={0} />
+                  <boxGeometry args={[slotW * 0.92, 0.012, shelfDepth * 0.84]} />
+                  <meshBasicMaterial
+                    color={focusMode ? '#cbd5e1' : '#38bdf8'}
+                    transparent
+                    opacity={focusMode ? 0.035 : selectedTool === 'pallet' || selectedTool === 'box' ? 0.22 : 0.08}
+                  />
                 </mesh>
-              ))}
+              );
+            })}
 
-              {sortedLayers.map((layerIdx) => {
-                const layerItems = palletItems
-                  .filter((i) => i.layer === layerIdx)
-                  .sort((a, b) => a.position - b.position);
+            {levelPallets && levelPallets.map((pallet, idx) => {
+              const px = getShelfPalletSlotX(shelf, pallet.position ?? idx);
+              const palletSize = getPalletRenderSize(pallet, shelf, slotW);
+              const py = palletBottomY + palletSize.sizeH / 2;
+              const palletItems = items.filter((i) => i.palletId === pallet.id);
+              const palletBoxes = levelBoxes.filter(b => b.parentPalletId === pallet.id);
 
-                const baseY = layerBottomY.get(layerIdx) ?? PALLET_H;
+              const sortedLayers = [...new Set(palletItems.map((i) => i.layer))].sort((a, b) => a - b);
+              const layerBottomY = new Map<number, number>();
+              let deckTop = palletSize.sizeH;
+              for (const L of sortedLayers) {
+                layerBottomY.set(L, deckTop);
+                const heights = palletItems.filter((i) => i.layer === L).map((i) => i.sizeH);
+                const maxH = heights.length > 0 ? Math.max(...heights) : MIN_ITEM_DIM_M;
+                deckTop += maxH + 0.005;
+              }
 
-                return layerItems.map((item, i) => {
-                  const { x, z } = getItemGridPos(
-                    i,
-                    layerItems.length,
-                    PALLET_SLOT_X,
-                    PALLET_DEPTH_M,
-                  );
-                  const yCenter = baseY + item.sizeH / 2;
-                  return (
-                    <mesh
-                      key={item.id}
-                      position={[x, yCenter, z]}
-                      onClick={handleItemClick(item.id)}
-                    >
-                      <boxGeometry
-                        args={[
-                          Math.max(MIN_ITEM_DIM_M, item.sizeW - ITEM_RENDER_GAP),
-                          Math.max(MIN_ITEM_DIM_M, item.sizeH - ITEM_RENDER_GAP),
-                          Math.max(MIN_ITEM_DIM_M, item.sizeD - ITEM_RENDER_GAP),
-                        ]}
-                      />
-                      <meshStandardMaterial color={item.color} roughness={0.35} metalness={0.1} />
+              return (
+                <group key={pallet.id} position={[px, py, 0]}>
+                  <mesh castShadow receiveShadow onClick={handlePalletClick(pallet.id)}>
+                    <boxGeometry args={[palletSize.sizeW, palletSize.sizeH, palletSize.sizeD]} />
+                    <meshStandardMaterial
+                      color={focusMode ? '#a8b1bf' : pallet.condition === 'damaged' ? '#7f1d1d' : PALLET_COLOR}
+                      roughness={0.85}
+                      metalness={0.05}
+                    />
+                  </mesh>
+                  {pallet.condition === 'damaged' && (
+                    <mesh position={[palletSize.sizeW * 0.16, palletSize.sizeH / 2 + 0.012, 0]} rotation={[0, 0, -0.16]}>
+                      <boxGeometry args={[palletSize.sizeW * 0.52, 0.018, 0.08]} />
+                      <meshStandardMaterial color="#fecaca" roughness={0.6} />
                     </mesh>
-                  );
-                });
-              })}
-            </group>
-          );
-        });
+                  )}
+
+                  {palletBoxes.map((box) => (
+                    <BoxMesh key={box.id} box={box} shelf={shelf} pallets={pallets} />
+                  ))}
+
+                  {[-1, 0, 1].map((si) => (
+                    <mesh
+                      key={`slat-${si}`}
+                      position={[0, palletSize.sizeH / 2 + 0.006, si * (palletSize.sizeD * 0.32)]}
+                    >
+                      <boxGeometry args={[palletSize.sizeW - 0.015, 0.008, palletSize.sizeD * 0.22]} />
+                      <meshStandardMaterial color={focusMode ? '#d1d5db' : PALLET_SLAT_COLOR} roughness={0.95} metalness={0} />
+                    </mesh>
+                  ))}
+
+                  {sortedLayers.map((layerIdx) => {
+                    const layerItems = palletItems
+                      .filter((i) => i.layer === layerIdx)
+                      .sort((a, b) => a.position - b.position);
+
+                    const baseY = layerBottomY.get(layerIdx) ?? PALLET_H;
+
+                    return layerItems.map((item, i) => {
+                      const { x, z } = getItemGridPos(
+                        i,
+                        layerItems.length,
+                        palletSize.sizeW,
+                        palletSize.sizeD,
+                      );
+                      const yCenter = baseY + item.sizeH / 2;
+                      const isItemSelected = focusedItemId === item.id;
+                      const renderW = Math.max(MIN_ITEM_DIM_M, item.sizeW - ITEM_RENDER_GAP);
+                      const renderH = Math.max(MIN_ITEM_DIM_M, item.sizeH - ITEM_RENDER_GAP);
+                      const renderD = Math.max(MIN_ITEM_DIM_M, item.sizeD - ITEM_RENDER_GAP);
+                      return (
+                        <group key={item.id} position={[x, yCenter, z]}>
+                          {isItemSelected && (
+                            <mesh>
+                              <boxGeometry args={[renderW + 0.05, renderH + 0.05, renderD + 0.05]} />
+                              <meshBasicMaterial color="#f59e0b" transparent opacity={0.34} wireframe depthWrite={false} />
+                            </mesh>
+                          )}
+                          <mesh onClick={handleItemClick(item.id)}>
+                            <boxGeometry args={[renderW, renderH, renderD]} />
+                            <meshStandardMaterial
+                              color={isItemSelected ? '#f97316' : focusMode ? '#cbd5e1' : item.color}
+                              roughness={isItemSelected ? 0.28 : focusMode ? 0.72 : 0.35}
+                              metalness={isItemSelected ? 0.12 : 0.04}
+                              emissive={isItemSelected ? '#f59e0b' : '#000000'}
+                              emissiveIntensity={isItemSelected ? 0.75 : 0}
+                            />
+                          </mesh>
+                        </group>
+                      );
+                    });
+                  })}
+                </group>
+              );
+            })}
+            
+            {boxesDirectlyOnBeam.map((box) => (
+                <BoxMesh key={box.id} box={box} shelf={shelf} pallets={pallets} />
+            ))}
+
+            {Array.from({ length: slotCount }).map((_, slotIdx) => {
+              const slotItems = levelDirectItems.filter((item) => (item.shelfSlot ?? 0) === slotIdx);
+              if (slotItems.length === 0) return null;
+              const sortedLayers = [...new Set(slotItems.map((item) => item.layer))].sort((a, b) => a - b);
+              const layerBottomY = new Map<number, number>();
+              let stackTop = 0;
+              for (const layerIdx of sortedLayers) {
+                layerBottomY.set(layerIdx, stackTop);
+                const maxH = Math.max(...slotItems.filter((item) => item.layer === layerIdx).map((item) => item.sizeH), MIN_ITEM_DIM_M);
+                stackTop += maxH + 0.005;
+              }
+              return (
+                <group key={`direct-items-${level}-${slotIdx}`} position={[getShelfPalletSlotX(shelf, slotIdx), palletBottomY, 0]}>
+                  {sortedLayers.flatMap((layerIdx) => {
+                    const layerItems = slotItems
+                      .filter((item) => item.layer === layerIdx)
+                      .sort((a, b) => a.position - b.position);
+                    const baseY = layerBottomY.get(layerIdx) ?? 0;
+                    return layerItems.map((item, itemIdx) => {
+                      const { x, z } = getItemGridPos(itemIdx, layerItems.length, slotW * 0.92, shelfDepth * 0.84);
+                      const isItemSelected = focusedItemId === item.id;
+                      const renderW = Math.max(MIN_ITEM_DIM_M, item.sizeW - ITEM_RENDER_GAP);
+                      const renderH = Math.max(MIN_ITEM_DIM_M, item.sizeH - ITEM_RENDER_GAP);
+                      const renderD = Math.max(MIN_ITEM_DIM_M, item.sizeD - ITEM_RENDER_GAP);
+                      return (
+                        <group key={item.id} position={[x, baseY + item.sizeH / 2, z]}>
+                          {isItemSelected && (
+                            <mesh>
+                              <boxGeometry args={[renderW + 0.05, renderH + 0.05, renderD + 0.05]} />
+                              <meshBasicMaterial color="#f59e0b" transparent opacity={0.34} wireframe depthWrite={false} />
+                            </mesh>
+                          )}
+                          <mesh onClick={handleItemClick(item.id)} castShadow receiveShadow>
+                            <boxGeometry args={[renderW, renderH, renderD]} />
+                            <meshStandardMaterial
+                              color={isItemSelected ? '#f97316' : focusMode ? '#cbd5e1' : item.color}
+                              roughness={isItemSelected ? 0.28 : focusMode ? 0.72 : 0.35}
+                              metalness={isItemSelected ? 0.12 : 0.04}
+                              emissive={isItemSelected ? '#f59e0b' : '#000000'}
+                              emissiveIntensity={isItemSelected ? 0.75 : 0}
+                            />
+                          </mesh>
+                        </group>
+                      );
+                    });
+                  })}
+                </group>
+              );
+            })}
+          </group>
+        );
       })}
 
       {/* Выделение стеллажа оставляем через цвет стоек/балок, без прозрачной оболочки.

@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 *.local
+*.tsbuildinfo
 
 # Секреты и локальные данные
 .env
@@ -18,6 +19,12 @@ dist-ssr
 !.env.example
 server/.env
 data/
+.openclaw/memory/*.db*
+**/.openclaw/memory/*.db*
+.openclaw/memory/logs/
+.openclaw/workspace/wiki/chunks/
+.openclaw/workspace/wiki/sources/
+.openclaw/workspace/wiki/summaries/
 
 # Editor directories and files
 .vscode/*
@@ -29,3 +36,8 @@ data/
 *.njsproj
 *.sln
 *.sw?
+
+# Server data (DB files - DO NOT SYNC)
+server/data/
+# Downloadable installers are deployed to the server, not committed to GitHub.
+public/downloads/

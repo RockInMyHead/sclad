@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Open-Factory Print Bridge</title>
+    <style>
+      :root {
+        color: #020617;
+        background: #edf2f8;
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(circle at top left, #ffffff 0, #edf2f8 42%, #e2e8f0 100%);
+      }
+      main { max-width: 760px; margin: 0 auto; padding: 28px; }
+      .hero {
+        border: 1px solid rgba(255,255,255,.8);
+        border-radius: 28px;
+        background: rgba(255,255,255,.82);
+        box-shadow: 0 24px 80px rgba(15,23,42,.14);
+        padding: 28px;
+      }
+      .brand { display: flex; gap: 16px; align-items: center; }
+      .icon {
+        width: 56px; height: 56px; border-radius: 18px; background: #020617; color: white;
+        display: grid; place-items: center; font-weight: 900; font-size: 24px;
+      }
+      h1 { margin: 0; font-size: 30px; letter-spacing: -0.03em; }
+      p { color: #64748b; line-height: 1.55; }
+      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 22px; }
+      .card {
+        border: 1px solid #e2e8f0; border-radius: 20px; background: #fff; padding: 16px;
+      }
+      .label { color: #64748b; font-size: 11px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; }
+      .value { margin-top: 8px; font-weight: 900; font-size: 18px; word-break: break-word; }
+      select, button {
+        width: 100%; min-height: 44px; border-radius: 14px; border: 1px solid #e2e8f0;
+        background: #fff; color: #020617; padding: 0 12px; font-weight: 800; font-size: 14px;
+      }
+      button { background: #020617; color: white; cursor: pointer; border-color: #020617; }
+      .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+      .muted { background: #fff; color: #020617; border-color: #e2e8f0; }
+      .ok { color: #15803d; }
+      .warn { color: #b45309; }
+      @media (max-width: 620px) {
+        main { padding: 16px; }
+        .grid, .actions { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="hero">
+        <div class="brand">
+          <div class="icon">OF</div>
+          <div>
+            <h1>Print Bridge</h1>
+            <p>Локальная печать QR-этикеток для Open-Factory. Приложение работает в фоне и обновляется автоматически.</p>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="card">
+            <div class="label">API</div>
+            <div id="api" class="value warn">загрузка</div>
+          </div>
+          <div class="card">
+            <div class="label">Версия</div>
+            <div id="version" class="value">-</div>
+          </div>
+          <div class="card">
+            <div class="label">Печать</div>
+            <div id="lastPrint" class="value">ещё не печатали</div>
+          </div>
+          <div class="card">
+            <div class="label">Обновления</div>
+            <div id="update" class="value">ожидание</div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="label">Принтер по умолчанию для Open-Factory</div>
+          <div style="margin-top:10px">
+            <select id="printers"></select>
+          </div>
+        </div>
+
+        <div class="actions">
+          <button id="refresh">Обновить принтеры</button>
+          <button id="updates" class="muted">Проверить обновления</button>
+        </div>
+
+        <p id="error" class="warn"></p>
+      </section>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let selectedPrinter = '';
+
+      function renderStatus(status) {
+        $('api').textContent = status.api === 'ready' ? `готов: HTTPS ${status.httpsPort}` : status.api;
+        $('api').className = status.api === 'ready' ? 'value ok' : 'value warn';
+        $('version').textContent = status.version || '-';
+        $('lastPrint').textContent = status.lastPrint || 'ещё не печатали';
+        $('update').textContent = status.update || 'ожидание';
+        $('error').textContent = status.lastError || '';
+        selectedPrinter = status.selectedPrinter || selectedPrinter;
+      }
+
+      async function refreshPrinters() {
+        const printers = await window.bridgeApi.listPrinters();
+        const select = $('printers');
+        select.innerHTML = '<option value="">Системный принтер по умолчанию</option>' + printers.map((printer) => {
+          const selected = printer.name === selectedPrinter ? 'selected' : '';
+          return `<option value="${printer.name.replace(/"/g, '&quot;')}" ${selected}>${printer.name}${printer.isDefault ? ' · по умолчанию' : ''}</option>`;
+        }).join('');
+      }
+
+      $('refresh').onclick = refreshPrinters;
+      $('updates').onclick = () => window.bridgeApi.checkUpdates();
+      $('printers').onchange = async (event) => {
+        selectedPrinter = event.target.value;
+        await window.bridgeApi.setPrinter(selectedPrinter);
+      };
+
+      window.bridgeApi.onStatus(renderStatus);
+      window.bridgeApi.getStatus().then(renderStatus).then(refreshPrinters);
+    </script>
+  </body>
+</html>
