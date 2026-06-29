@@ -471,6 +471,23 @@ function ensureAdminPanelUser() {
 
 ensureAdminPanelUser();
 
+// === Таблица ключей активации десктоп-версии ===
+db.exec(`
+  CREATE TABLE IF NOT EXISTS activation_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key TEXT NOT NULL UNIQUE,
+    is_used INTEGER NOT NULL DEFAULT 0,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now') * 1000)
+  )
+`);
+// Проверяем, нужно ли добавить колонку device_id
+const actCols = db.prepare("PRAGMA table_info('activation_keys')").all().map((c) => c.name);
+if (!actCols.includes('activated_by')) {
+  db.exec('ALTER TABLE activation_keys ADD COLUMN activated_by TEXT DEFAULT \'\'');
+  db.exec('ALTER TABLE activation_keys ADD COLUMN activated_device TEXT DEFAULT \'\'');
+}
+
 const existingUserCols = db.prepare("PRAGMA table_info('users')").all().map((r) => r.name);
 if (!existingUserCols.includes('company_id')) {
   db.exec('ALTER TABLE users ADD COLUMN company_id INTEGER REFERENCES companies(id)');
@@ -2571,6 +2588,104 @@ app.post('/api/ai/warehouse-assessment', authMiddleware, requirePermission('view
       });
     }
     res.status(500).json({ error: msg });
+  }
+});
+
+// === API для активации десктоп-версии ===
+
+// Админ: сгенерировать новый ключ активации
+app.post('/api/admin/activation-key', authMiddleware, adminOnly, (req, res) => {
+  try {
+    const key = randomBytes(8).toString('hex').toUpperCase();
+    db.prepare('INSERT INTO activation_keys (key) VALUES (?)').run(key);
+    const row = db.prepare('SELECT * FROM activation_keys WHERE key = ?').get(key);
+    res.json({ key: row.key, id: row.id, created_at: row.created_at });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Не удалось создать ключ' });
+  }
+});
+
+// Админ: сгенерировать несколько ключей
+app.post('/api/admin/activation-keys', authMiddleware, adminOnly, (req, res) => {
+  try {
+    const count = Math.min(Math.max(Number(req.body?.count) || 1, 1), 50);
+    const keys = [];
+    const insert = db.prepare('INSERT INTO activation_keys (key) VALUES (?)');
+    const tx = db.transaction(() => {
+      for (let i = 0; i < count; i++) {
+        const key = randomBytes(8).toString('hex').toUpperCase();
+        insert.run(key);
+        keys.push(key);
+      }
+    });
+    tx();
+    res.json({ keys, count });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Не удалось создать ключи' });
+  }
+});
+
+// Админ: статистика активаций
+app.get('/api/admin/activation-stats', authMiddleware, adminOnly, (req, res) => {
+  try {
+    const total = db.prepare('SELECT COUNT(*) AS c FROM activation_keys').get().c;
+    const used = db.prepare('SELECT COUNT(*) AS c FROM activation_keys WHERE is_used = 1').get().c;
+    const unused = db.prepare('SELECT COUNT(*) AS c FROM activation_keys WHERE is_used = 0').get().c;
+    const recentActivations = db
+      .prepare('SELECT * FROM activation_keys WHERE is_used = 1 ORDER BY used_at DESC LIMIT 20')
+      .all();
+    const recentKeys = db
+      .prepare('SELECT * FROM activation_keys ORDER BY created_at DESC LIMIT 20')
+      .all();
+    res.json({ total, used, unused, recentActivations, recentKeys });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Не удалось получить статистику' });
+  }
+});
+
+// Десктоп: активация по ключу (публичный, без авторизации)
+app.post('/api/desktop/activate', (req, res) => {
+  try {
+    const { key } = req.body || {};
+    if (!key || typeof key !== 'string') {
+      return res.status(400).json({ error: 'Укажите ключ активации' });
+    }
+    const cleanKey = String(key).trim().toUpperCase();
+    const row = db.prepare('SELECT * FROM activation_keys WHERE key = ?').get(cleanKey);
+    if (!row) {
+      return res.status(404).json({ error: 'Неверный ключ активации', code: 'INVALID_KEY' });
+    }
+    if (row.is_used === 1) {
+      return res.status(409).json({ error: 'Этот ключ уже использован', code: 'ALREADY_USED' });
+    }
+    db.prepare(
+      'UPDATE activation_keys SET is_used = 1, used_at = ?, activated_by = ?, activated_device = ? WHERE id = ?',
+    ).run(
+      Date.now(),
+      req.body?.user || 'desktop-user',
+      req.body?.device || 'windows-desktop',
+      row.id,
+    );
+    res.json({ ok: true, message: 'Ключ активирован' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Ошибка активации' });
+  }
+});
+
+// Публичный: генерация ключа для скачивания с сайта (без авторизации)
+app.post('/api/desktop/generate-key', (req, res) => {
+  try {
+    const key = randomBytes(8).toString('hex').toUpperCase();
+    db.prepare('INSERT INTO activation_keys (key) VALUES (?)').run(key);
+    const row = db.prepare('SELECT id, key, created_at FROM activation_keys WHERE key = ?').get(key);
+    res.json({ key: row.key });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Не удалось сгенерировать ключ' });
   }
 });
 

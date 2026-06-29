@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Apple,
   ArrowRight,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
+import DownloadModal from '@/components/DownloadModal';
 
 const capabilities = [
   {
@@ -134,9 +136,11 @@ function Home() {
   const user = useAuthStore((s) => s.user);
   const appLink = user ? '/app' : '/login';
   const appText = user ? 'Открыть склад' : 'Войти в склад';
+  const [downloadOpen, setDownloadOpen] = useState(false);
 
   return (
     <main className="min-h-screen bg-[#f5f6f3] font-['Inter','SF_Pro_Display','Helvetica_Neue',Arial,sans-serif] text-[#101828]">
+      <DownloadModal open={downloadOpen} onOpenChange={setDownloadOpen} />
       <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 md:px-8">
         <Link to="/" className="flex items-center gap-3" aria-label="Open Factory">
           <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#101828] text-white">
@@ -157,9 +161,14 @@ function Home() {
           <a className="transition hover:text-[#101828]" href="#workflow">
             Процесс
           </a>
-          <a className="transition hover:text-[#101828]" href="#download">
+          <button
+            type="button"
+            onClick={() => setDownloadOpen(true)}
+            className="inline-flex items-center gap-1.5 transition hover:text-[#101828]"
+          >
+            <Download size={14} />
             Скачать
-          </a>
+          </button>
           <Link className="transition hover:text-[#101828]" to="/legal/terms">
             Документы
           </Link>
@@ -304,9 +313,24 @@ function Home() {
           </div>
 
           <div className="mt-10 grid gap-4 md:grid-cols-3">
-            <a
-              href="/downloads/smartspace/macos/Open-Factory-Smart-Warehouse-mac-arm64.dmg"
-              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:bg-white/10"
+            <button
+              type="button"
+              onClick={() => setDownloadOpen(true)}
+              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 text-left transition hover:bg-white/10"
+            >
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10">
+                <Monitor size={22} />
+              </div>
+              <div>
+                <p className="text-sm font-bold">Умный склад для Windows</p>
+                <p className="mt-0.5 text-xs text-white/50">Установщик · EXE · 92 MB</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDownloadOpen(true)}
+              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 text-left transition hover:bg-white/10"
             >
               <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10">
                 <Apple size={22} />
@@ -315,11 +339,12 @@ function Home() {
                 <p className="text-sm font-bold">Умный склад для Mac</p>
                 <p className="mt-0.5 text-xs text-white/50">Apple Silicon · DMG</p>
               </div>
-            </a>
+            </button>
 
-            <a
-              href="/downloads/smartspace/macos/Open-Factory-Smart-Warehouse-mac-x64.dmg"
-              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:bg-white/10"
+            <button
+              type="button"
+              onClick={() => setDownloadOpen(true)}
+              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 text-left transition hover:bg-white/10"
             >
               <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10">
                 <Apple size={22} />
@@ -328,23 +353,14 @@ function Home() {
                 <p className="text-sm font-bold">Умный склад для Mac</p>
                 <p className="mt-0.5 text-xs text-white/50">Intel · DMG</p>
               </div>
-            </a>
-
-            <a
-              href="/downloads/smartspace/windows/Open-Factory-Smart-Warehouse-Setup.exe"
-              className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/5 p-5 transition hover:bg-white/10"
-            >
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10">
-                <Monitor size={22} />
-              </div>
-              <div>
-                <p className="text-sm font-bold">Умный склад для Windows</p>
-                <p className="mt-0.5 text-xs text-white/50">Установщик · EXE</p>
-              </div>
-            </a>
+            </button>
           </div>
 
           <p className="mx-auto mt-6 max-w-3xl text-center text-xs leading-6 text-white/45">
+            Нажмите на любой вариант, чтобы получить ключ активации и скачать приложение.
+          </p>
+
+          <p className="mx-auto mt-3 max-w-3xl text-center text-xs leading-6 text-white/30">
             Модуль печати QR-кодов устанавливается отдельно из окна подключения принтера внутри приложения.
           </p>
         </div>

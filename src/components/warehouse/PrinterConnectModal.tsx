@@ -43,6 +43,12 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
   const usbDevices = useMemo(() => devices.filter((device) => device.isUsb), [devices]);
   const [browserBlocksLocalAgent, setBrowserBlocksLocalAgent] = useState(false);
 
+  const isDesktop = typeof window !== 'undefined' && (
+    window.location.hostname === '127.0.0.1'
+    || window.location.hostname === 'localhost'
+    || navigator.userAgent.includes('Electron')
+  );
+
   const refresh = async () => {
     setLoading(true);
     setError('');
@@ -138,7 +144,12 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
   const handleOpenChange = (next: boolean) => {
     onOpenChange(next);
     if (next) {
-      void refresh();
+      if (isDesktop) {
+        // В десктопе сразу сканируем
+        setTimeout(() => void refresh(), 100);
+      } else {
+        void refresh();
+      }
     }
   };
 
@@ -153,11 +164,14 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
             Подключить принтер
           </DialogTitle>
           <DialogDescription className="text-xs leading-relaxed text-slate-500">
-            Для стабильной печати установите Open-Factory Print Bridge. Приложение работает в фоне, обновляется автоматически и печатает из любого браузера.
+            {isDesktop
+              ? 'Выберите системный принтер для печати этикеток.'
+              : 'Для стабильной печати установите Open-Factory Print Bridge. Приложение работает в фоне, обновляется автоматически и печатает из любого браузера.'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden pr-1">
+          {!isDesktop && (
           <div className="rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
             <div className="flex items-start gap-2">
               <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-white">
@@ -197,6 +211,7 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
               </a>
             </div>
           </div>
+          )}
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Прямое USB-подключение</p>
@@ -263,7 +278,9 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
                 {browserBlocksLocalAgent
                   ? 'Список системных принтеров скрыт: браузер не получил ответ от защищённого локального агента.'
-                  : 'Системные принтеры не найдены. Это нормально, если принтер ещё не подключён или не добавлен в систему.'}
+                  : isDesktop
+                    ? 'Принтеры не найдены. Подключите принтер к компьютеру и нажмите «Сканировать».'
+                    : 'Системные принтеры не найдены. Это нормально, если принтер ещё не подключён или не добавлен в систему.'}
               </div>
             )}
           </div>
@@ -297,7 +314,9 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
                 {browserBlocksLocalAgent
                   ? 'USB-сканирование недоступно на HTTPS-странице без защищённого локального агента для macOS или Windows.'
-                  : 'USB-принтеры не найдены. Проверьте кабель Type-C/USB, питание принтера и разрешения системы.'}
+                  : isDesktop
+                    ? 'USB-принтеры не обнаружены.'
+                    : 'USB-принтеры не найдены. Проверьте кабель Type-C/USB, питание принтера и разрешения системы.'}
               </div>
             )}
           </div>

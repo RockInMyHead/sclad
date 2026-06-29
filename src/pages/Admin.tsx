@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { DEFAULT_COMPANY_FEATURES, type CompanyFeature, type CompanyFeatures } from '@/store/authStore';
 import { PageShell } from '@/components/editorial/PageShell';
-import { Activity, AlertTriangle, Building2, Clock, Database, Eye, HardDrive, LogOut, Shield, UserPlus, Users } from 'lucide-react';
+import { Activity, AlertTriangle, Building2, Clock, Copy, Database, Eye, HardDrive, KeyRound, LogOut, Shield, UserPlus, Users } from 'lucide-react';
 
 type AdminUserRow = {
   id: number;
@@ -232,6 +232,16 @@ const Admin = () => {
   const [botCompanyId, setBotCompanyId] = useState('');
   const [botAllowedChatIds, setBotAllowedChatIds] = useState('');
 
+  // Активации десктопа
+  const [activationStats, setActivationStats] = useState<{
+    total: number; used: number; unused: number;
+    recentActivations: { key: string; used_at: number; activated_by: string; activated_device: string }[];
+    recentKeys: { key: string; is_used: number; created_at: number }[];
+  } | null>(null);
+  const [generatedKeys, setGeneratedKeys] = useState<string[]>([]);
+  const [generatingKeys, setGeneratingKeys] = useState(false);
+  const [keysCount, setKeysCount] = useState(1);
+
   const loadData = useCallback(async () => {
     if (!token) return;
     setError(null);
@@ -292,6 +302,9 @@ const Admin = () => {
 
       const botsData = await readSettledJson<{ bots?: OpenClawTelegramBot[] }>(botsRes);
       if (botsData.ok) setTelegramBots(botsData.data?.bots ?? []);
+
+      const actData = await readSettledJson<typeof activationStats>({ status: 'fulfilled', value: await fetch('/api/admin/activation-stats', { headers: { Authorization: `Bearer ${token}` } }) });
+      if (actData.ok && actData.data) setActivationStats(actData.data);
     } catch (e) {
       setError(String(e instanceof Error ? e.message : 'Ошибка'));
     } finally {
@@ -654,6 +667,29 @@ const Admin = () => {
     navigate('/login', { replace: true });
   };
 
+  const generateKeys = async () => {
+    if (!token) return;
+    setGeneratingKeys(true);
+    try {
+      const res = await fetch('/api/admin/activation-keys', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ count: keysCount }),
+      });
+      const data = await res.json();
+      if (res.ok && data.keys) {
+        setGeneratedKeys((prev) => [...data.keys, ...prev].slice(0, 50));
+        // Обновляем статистику
+        loadData();
+      }
+    } catch {}
+    setGeneratingKeys(false);
+  };
+
+  const copyToClipboard = (text: string) => {
+    navigator.clipboard.writeText(text).catch(() => {});
+  };
+
   return (
     <PageShell
       tag="ADMIN"
@@ -974,6 +1010,97 @@ const Admin = () => {
                   )}
                 </tbody>
               </table>
+            </div>
+          </section>
+
+          {/* Активации десктоп-версии */}
+          <section className="rounded-3xl border border-white/80 bg-white/90 p-5 shadow-[0_16px_50px_rgba(15,23,42,0.07)] backdrop-blur-md">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-slate-500">Десктоп</p>
+                <h3 className="mt-1 text-lg font-black tracking-[-0.02em] text-slate-950">Активации приложения</h3>
+              </div>
+              <KeyRound className="h-5 w-5 text-sky-700" strokeWidth={1.75} />
+            </div>
+            <div className="mt-5 grid gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-2xl border border-slate-100 bg-white/70 p-4">
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-500">Всего ключей</p>
+                  <p className="mt-2 text-2xl font-black tracking-[-0.04em] text-slate-950">{activationStats?.total ?? '—'}</p>
+                </div>
+                <div className="rounded-2xl border border-slate-100 bg-white/70 p-4">
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-500">Использовано</p>
+                  <p className="mt-2 text-2xl font-black tracking-[-0.04em] text-emerald-600">{activationStats?.used ?? '—'}</p>
+                </div>
+                <div className="rounded-2xl border border-slate-100 bg-white/70 p-4">
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-500">Осталось</p>
+                  <p className="mt-2 text-2xl font-black tracking-[-0.04em] text-slate-950">{activationStats?.unused ?? '—'}</p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-white/70 p-4">
+                <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-500">Генерация ключей</p>
+                <div className="mt-3 flex items-end gap-3">
+                  <div className="flex-1">
+                    <label className="mb-1 block text-xs text-slate-500">Количество</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={keysCount}
+                      onChange={(e) => setKeysCount(Math.min(Math.max(Number(e.target.value) || 1, 1), 50))}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-950 outline-none focus:border-sky-400"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={generateKeys}
+                    disabled={generatingKeys}
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-slate-950 px-5 text-xs font-black uppercase tracking-[0.12em] text-white transition hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    {generatingKeys ? '...' : <>
+                      <KeyRound className="h-3.5 w-3.5" />
+                      Сгенерировать
+                    </>}
+                  </button>
+                </div>
+
+                {generatedKeys.length > 0 && (
+                  <div className="mt-3">
+                    <p className="mb-2 text-xs font-bold text-slate-600">Сгенерированные ключи (нажмите для копирования):</p>
+                    <div className="flex flex-wrap gap-2">
+                      {generatedKeys.map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => copyToClipboard(k)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-800 transition hover:bg-sky-100 hover:shadow-sm"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {k}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {activationStats?.recentActivations && activationStats.recentActivations.length > 0 && (
+                <div className="rounded-2xl border border-slate-100 bg-white/70 p-4">
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-500">Последние активации</p>
+                  <div className="mt-3 max-h-40 space-y-2 overflow-auto pr-1">
+                    {activationStats.recentActivations.map((act) => (
+                      <div key={act.key} className="flex items-center justify-between gap-3 rounded-xl border border-emerald-100 bg-emerald-50/50 px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-emerald-900">{act.key}</p>
+                          <p className="text-[11px] text-emerald-600">{act.activated_by} · {act.activated_device}</p>
+                        </div>
+                        <p className="shrink-0 text-[11px] text-emerald-500">{formatDateTime(String(act.used_at ?? ''))}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 

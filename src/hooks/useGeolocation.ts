@@ -21,10 +21,13 @@ export function useGeolocation() {
       return;
     }
 
+    // Используем enableHighAccuracy: false (сначала быстрый, неточный результат),
+    // maximumAge: 30000 (кешируем позицию на 30 секунд вместо пере‑запроса),
+    // enableHighAccuracy: true включаем только если gpsHome задан (навигация активирована)
     const options: PositionOptions = {
-      enableHighAccuracy: true,
+      enableHighAccuracy: Boolean(gpsHome),
       timeout: 10000,
-      maximumAge: 0,
+      maximumAge: 30000,
     };
 
     const handleSuccess = (position: GeolocationPosition) => {
@@ -34,7 +37,7 @@ export function useGeolocation() {
       // Если задана "домашняя" точка (центр склада), автоматически обновляем 3D-позицию
       if (gpsHome) {
         const [homeLat, homeLng] = gpsHome;
-        
+
         // Грубое преобразование Lat/Lng в метры (X, Z) относительно Home
         // 1 градус широты ~ 111 320 м
         // 1 градус долготы ~ 111 320 * cos(lat) м

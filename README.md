@@ -2,7 +2,7 @@
 
 `Умный склад` — платформа для визуального управления складскими помещениями. Сервис объединяет 3D-карту склада, учет товаров и упаковок, QR-коды, роли сотрудников, маршруты, интеграцию с 1С и LLM-аудит состояния склада.
 
-Проект используется как веб-приложение и как десктопная сборка для Windows/macOS.
+Проект используется как веб-приложение и как десктопная сборка для Windows/macOS. Веб-версия работает через production-сервер, desktop-версия поднимает локальный сервер и хранит локальную SQLite-базу на компьютере пользователя.
 
 ## Что умеет система
 
@@ -15,8 +15,9 @@
 - Размещение товаров на палетах, в коробках, на стеллажах без палет и на полу в зоне хранения.
 - Настройка размеров объектов, нагрузки стеллажей и отдельных полок, состояния повреждения коробок/палет.
 - Конструктор печатных QR-этикеток с выбором размера бумаги и динамических полей объекта.
-- Локальная печать через Open-Factory Print Bridge для USB/Type-C принтеров.
+- Локальная печать через Open-Factory Print Bridge или встроенный desktop print bridge для USB/Type-C принтеров.
 - Админ-панель: компании, склады, пользователи, логи, ошибки, uptime, бэкапы, просмотр складов компаний.
+- Desktop-активация по ключам, которые создаются в админ-панели.
 - LLM-анализ склада: индекс склада, инфографика и предложения по улучшению.
 - OpenClaw/Telegram-агент и memory vault для автономной работы с данными.
 
@@ -176,9 +177,19 @@ npm run test --prefix server
 
 ## Десктопное приложение
 
-Десктопная версия находится в `desktop/`.
+Десктопная версия находится в `desktop/` (Electron + electron-builder).
 
-Перед сборкой desktop нужно собрать frontend:
+Как устроено:
+
+- Electron запускает локальный Express-сервер на `http://127.0.0.1:3001`.
+- Статика frontend берётся из bundled `dist/`.
+- Данные desktop-версии хранятся в `~/.smartspace-builder/warehouse.db`.
+- Лог запуска находится в `~/.smartspace-builder/desktop.log`.
+- Ключ активации хранится в `~/.smartspace-builder/activation.key`.
+- Серверный код упаковывается в `resources/server-node-modules`.
+- Нативный `better-sqlite3` готовится отдельно под целевую платформу, чтобы Windows-сборка не падала из-за macOS/Linux binary.
+
+Перед сборкой desktop нужно собрать frontend и установить desktop-зависимости:
 
 ```bash
 npm run build
@@ -194,10 +205,28 @@ npm run build:mac --prefix desktop
 Windows:
 
 ```bash
+npm run build --prefix ..       # собрать frontend
+npm install --prefix desktop
 npm run build:win --prefix desktop
 ```
 
+Команда `build:win` перед упаковкой запускает `desktop/scripts/prepare-server-deps.mjs win32 x64`. Скрипт создаёт изолированную папку `desktop/.build/server-node-modules`, устанавливает production-зависимости backend и скачивает native binary `better-sqlite3` под Electron Windows x64. Основной `server/node_modules` и production DB при этом не трогаются.
+
+Также для Windows можно собрать portable-версию:
+
+```bash
+npm run build:win:portable --prefix desktop
+```
+
 Артефакты создаются в `desktop/release/`.
+
+Важно:
+
+- `desktop/release/` и `desktop/.build/` не коммитятся.
+- Для NSIS-сборки Windows нужно держать свободными минимум 1.5-2 ГБ диска.
+- Если desktop открывается белым экраном, нужно смотреть `~/.smartspace-builder/desktop.log`. Приложение теперь показывает диагностический экран, если локальный сервер не стартовал.
+- Если Windows не видит принтер, проверьте, что принтер добавлен в системные принтеры Windows. Desktop-версия получает список через нативный Electron API `webContents.getPrintersAsync()`.
+- Печать в desktop-версии идёт через Electron `webContents.print()` с макетом 60×30 мм, а не через `mspaint`.
 
 ## Open-Factory Print Bridge
 
@@ -212,6 +241,14 @@ npm run build:win --prefix print-bridge
 ```
 
 Print Bridge поднимает локальный HTTPS/HTTP агент и позволяет сайту отправлять QR-этикетки на системный принтер.
+
+Варианты печати:
+
+- Веб-сайт `https://open-factory.ru` печатает через установленный Open-Factory Print Bridge или через браузерный WebUSB, если браузер и принтер это поддерживают.
+- Desktop-приложение печатает через встроенный локальный bridge на `http://127.0.0.1:37931`.
+- Серверный endpoint `/api/qr/print` печатает через CUPS/lp на сервере, если серверный QR-принтер настроен в окружении.
+
+Размер стандартной этикетки: `60 x 30 мм`.
 
 ## Деплой
 
@@ -235,6 +272,36 @@ bash scripts/deploy-vps.sh
 
 Подробнее: [DEPLOY.md](DEPLOY.md).
 
+Production-проверки после деплоя:
+
+```bash
+curl -sS http://127.0.0.1:3001/api/health
+systemctl status smartspace-api --no-pager -l
+```
+
+Перед ручным production-деплоем рекомендуется создать backup:
+
+```bash
+mkdir -p /var/backups/smartspace-builder
+cp /var/www/smartspace-builder/server/data/warehouse.db \
+  /var/backups/smartspace-builder/predeploy-$(date -u +%Y%m%dT%H%M%SZ).warehouse.db
+gzip /var/backups/smartspace-builder/predeploy-*.warehouse.db
+```
+
+Production DB находится здесь:
+
+```text
+/var/www/smartspace-builder/server/data/warehouse.db
+```
+
+Desktop installer для сайта кладётся в:
+
+```text
+public/downloads/smartspace/windows/Умный склад-Setup-1.0.0-x64.exe
+```
+
+`public/downloads/` исключён из Git: установщики деплоятся на сервер как статические файлы, но не хранятся в репозитории.
+
 ## Docker
 
 ```bash
@@ -252,6 +319,8 @@ API слушает порт `3001`, SQLite хранится в volume `warehouse
 - `node_modules`;
 - `dist`;
 - установщики `.dmg`, `.exe`, `.zip` из `public/downloads`;
+- desktop-сборки из `desktop/release`;
+- временную desktop-сборочную папку `desktop/.build`;
 - локальные OpenClaw SQLite-файлы.
 
 Установщики для сайта деплоятся отдельно в `public/downloads` на сервере или публикуются через release/download pipeline.

@@ -1,11 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, lazy, Suspense } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { WarehouseScene } from '@/components/warehouse/WarehouseScene';
 import { Toolbar } from '@/components/warehouse/Toolbar';
 import { InfoPanel } from '@/components/warehouse/InfoPanel';
 import { HelpOverlay } from '@/components/warehouse/HelpOverlay';
-import { QRActionModal } from '@/components/warehouse/QRActionModal';
-import { AddItemQrDialog } from '@/components/warehouse/AddItemQrDialog';
 import { canUser, companyHasFeature, useAuthStore } from '@/store/authStore';
 import { useWarehouseStore } from '@/store/warehouseStore';
 import { useWarehouseSync } from '@/hooks/useWarehouseSync';
@@ -27,13 +25,18 @@ import {
   Printer,
   ClipboardPenLine,
   ListTodo,
+  Download,
 } from 'lucide-react';
-import { AiChatModal } from '@/components/ai/AiChatModal';
-import { WarehouseAssessmentModal } from '@/components/ai/WarehouseAssessmentModal';
-import { ScanQrModal } from '@/components/warehouse/ScanQrModal';
+
+const AiChatModal = lazy(() => import('@/components/ai/AiChatModal').then(m => ({ default: m.AiChatModal })));
+const WarehouseAssessmentModal = lazy(() => import('@/components/ai/WarehouseAssessmentModal').then(m => ({ default: m.WarehouseAssessmentModal })));
+const ScanQrModal = lazy(() => import('@/components/warehouse/ScanQrModal').then(m => ({ default: m.ScanQrModal })));
+const WorkerInfoPanel = lazy(() => import('@/components/warehouse/WorkerInfoPanel').then(m => ({ default: m.WorkerInfoPanel })));
+const PrinterConnectModal = lazy(() => import('@/components/warehouse/PrinterConnectModal').then(m => ({ default: m.PrinterConnectModal })));
+const QRActionModal = lazy(() => import('@/components/warehouse/QRActionModal').then(m => ({ default: m.QRActionModal })));
+const AddItemQrDialog = lazy(() => import('@/components/warehouse/AddItemQrDialog').then(m => ({ default: m.AddItemQrDialog })));
 import { ItemSearch } from '@/components/warehouse/ItemSearch';
-import { WorkerInfoPanel } from '@/components/warehouse/WorkerInfoPanel';
-import { PrinterConnectModal } from '@/components/warehouse/PrinterConnectModal';
+import DownloadModal from '@/components/DownloadModal';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -70,6 +73,13 @@ const Index = () => {
   const [assessmentOpen, setAssessmentOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   const [printerOpen, setPrinterOpen] = useState(false);
+  const [downloadOpen, setDownloadOpen] = useState(false);
+
+  const isDesktop = typeof window !== 'undefined' && (
+    window.location.hostname === '127.0.0.1'
+    || window.location.hostname === 'localhost'
+    || navigator.userAgent.includes('Electron')
+  );
 
   useWarehouseSync(token);
   useGeolocation();
@@ -159,6 +169,12 @@ const Index = () => {
                     <ClipboardPenLine className="mr-2 h-4 w-4" />
                     Конструктор
                   </DropdownMenuItem>
+                  {!isDesktop && (
+                    <DropdownMenuItem onClick={() => setDownloadOpen(true)} className={EW.dropdownItem}>
+                      <Download className="mr-2 h-4 w-4" />
+                      Скачать десктоп
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem
                     onClick={() => navigate('/account')}
                     className={EW.dropdownItem}
@@ -251,6 +267,12 @@ const Index = () => {
                   <Printer className="h-3.5 w-3.5" />
                   Принтер
                 </button>
+                {!isDesktop && (
+                  <button type="button" className={ewBarBtn()} onClick={() => setDownloadOpen(true)} title="Скачать десктопное приложение">
+                    <Download className="h-3.5 w-3.5" />
+                    Скачать
+                  </button>
+                )}
                 <button type="button" className={ewBarBtn()} onClick={() => navigate('/constructor')}>
                   <ClipboardPenLine className="h-3.5 w-3.5" />
                   Конструктор
@@ -324,13 +346,16 @@ const Index = () => {
       <Toolbar />
       <InfoPanel />
       <HelpOverlay />
-      <AddItemQrDialog />
-      <QRActionModal />
-      {featureAiChat && <AiChatModal open={aiOpen} onOpenChange={setAiOpen} />}
-      {featureAiAssessment && <WarehouseAssessmentModal open={assessmentOpen} onOpenChange={setAssessmentOpen} />}
-      {featureScanner && <ScanQrModal open={scanOpen} onOpenChange={setScanOpen} />}
-      <PrinterConnectModal open={printerOpen} onOpenChange={setPrinterOpen} />
-      <WorkerInfoPanel />
+      <Suspense fallback={null}>
+        <AddItemQrDialog />
+        <QRActionModal />
+        {featureAiChat && <AiChatModal open={aiOpen} onOpenChange={setAiOpen} />}
+        {featureAiAssessment && <WarehouseAssessmentModal open={assessmentOpen} onOpenChange={setAssessmentOpen} />}
+        {featureScanner && <ScanQrModal open={scanOpen} onOpenChange={setScanOpen} />}
+        <PrinterConnectModal open={printerOpen} onOpenChange={setPrinterOpen} />
+        {!isDesktop && <DownloadModal open={downloadOpen} onOpenChange={setDownloadOpen} />}
+        <WorkerInfoPanel />
+      </Suspense>
 
       {user && featureNavigation && userLocationPickMode && (
         <div className={`${EW.hint} bottom-[9.25rem] sm:bottom-28`}>

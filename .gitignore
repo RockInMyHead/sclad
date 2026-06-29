@@ -41,3 +41,5 @@ data/
 server/data/
 # Downloadable installers are deployed to the server, not committed to GitHub.
 public/downloads/
+desktop/release/
+desktop/.build/

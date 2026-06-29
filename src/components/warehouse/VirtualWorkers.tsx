@@ -233,9 +233,15 @@ export const VirtualWorkers = () => {
     (s) => s.simulationRunning || (s.dataSource === 'paperclip' && s.paperclipConnected),
   );
 
+  const active = useVirtualCompanyStore(
+    (s) => s.simulationRunning || s.dataSource === 'paperclip',
+  );
+
   useFrame((_, delta) => {
     if (shouldTick) tick(delta);
   });
+
+  if (!active) return null;
 
   return (
     <group>
