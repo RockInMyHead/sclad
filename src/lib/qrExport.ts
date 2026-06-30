@@ -6,6 +6,12 @@ import {
   type PrintTemplate,
 } from '@/lib/printTemplates';
 import { isBrowserUsbPrinterSupported, printBrowserUsbQrLabel } from '@/lib/browserUsbPrinter';
+import {
+  RAW_PRINTER_IP_STORAGE_KEY,
+  RAW_PRINTER_PORT_STORAGE_KEY,
+  printRawNetworkTspl,
+} from '@/lib/localPrinter';
+import { buildTsplLabel } from '@/lib/tsplLabel';
 
 export function downloadQrSvg(container: HTMLDivElement | null, fileBaseName: string) {
   const svg = container?.querySelector('svg');
@@ -119,6 +125,9 @@ export async function printQrSvgDirect(
   }
 
   try {
+    const rawPrinted = await tryRawNetworkQrPrint(title, value);
+    if (rawPrinted) return true;
+
     if (isBrowserUsbPrinterSupported()) {
       const browserUsbPrinted = await printBrowserUsbQrLabel(title, value);
       if (browserUsbPrinted) return true;
@@ -133,6 +142,25 @@ export async function printQrSvgDirect(
     throw new Error('Локальный агент печати не отвечает');
   } catch (e) {
     throw e;
+  }
+}
+
+async function tryRawNetworkQrPrint(title: string, value: string): Promise<boolean> {
+  const ip = window.localStorage.getItem(RAW_PRINTER_IP_STORAGE_KEY)?.trim();
+  if (!ip) return false;
+  const port = Number(window.localStorage.getItem(RAW_PRINTER_PORT_STORAGE_KEY) || 9100);
+  const command = buildTsplLabel({
+    title: title || 'Open-Factory.ru',
+    subtitle: 'QR',
+    qrValue: value,
+    footer: 'open-factory.ru',
+  });
+  try {
+    const result = await printRawNetworkTspl(ip, command, title, Number.isFinite(port) ? port : 9100);
+    toast.success(`QR sent to RAW printer: ${result.printer}`);
+    return true;
+  } catch {
+    return false;
   }
 }
 
