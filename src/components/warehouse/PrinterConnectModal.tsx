@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Download, Loader2, MonitorDown, Printer, Usb, XCircle } from 'lucide-react';
+import { Check, Download, Loader2, MonitorDown, Printer, Usb, Wifi, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   connectBrowserUsbPrinter,
@@ -10,12 +10,17 @@ import {
 } from '@/lib/browserUsbPrinter';
 import {
   connectLocalUsbPrinter,
+  checkRawNetworkPrinter,
   printLocalPrinterImage,
+  printRawNetworkTspl,
+  RAW_PRINTER_IP_STORAGE_KEY,
+  RAW_PRINTER_PORT_STORAGE_KEY,
   renderOpenFactoryTestLabel,
   scanLocalPrinters,
   type LocalPrinter,
   type LocalPrinterDevice,
 } from '@/lib/localPrinter';
+import { buildTsplLabel } from '@/lib/tsplLabel';
 import {
   Dialog,
   DialogContent,
@@ -39,6 +44,9 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
   const [selectedPrinter, setSelectedPrinter] = useState('');
   const [agentPlatform, setAgentPlatform] = useState('');
   const [browserUsbPrinter, setBrowserUsbPrinter] = useState(() => getBrowserUsbPrinterName());
+  const [rawPrinterIp, setRawPrinterIp] = useState(() => window.localStorage.getItem(RAW_PRINTER_IP_STORAGE_KEY) || '');
+  const [rawPrinterPort, setRawPrinterPort] = useState(() => window.localStorage.getItem(RAW_PRINTER_PORT_STORAGE_KEY) || '9100');
+  const [rawPrinterOk, setRawPrinterOk] = useState(false);
 
   const usbDevices = useMemo(() => devices.filter((device) => device.isUsb), [devices]);
   const [browserBlocksLocalAgent, setBrowserBlocksLocalAgent] = useState(false);
@@ -141,6 +149,88 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
     }
   };
 
+  const checkRawPrinter = async () => {
+    const ip = rawPrinterIp.trim();
+    const port = Number(rawPrinterPort || 9100);
+    if (!ip) {
+      toast.error('Enter printer IP');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    setRawPrinterOk(false);
+    try {
+      const result = await checkRawNetworkPrinter(ip, Number.isFinite(port) ? port : 9100);
+      window.localStorage.setItem(RAW_PRINTER_IP_STORAGE_KEY, result.ip);
+      window.localStorage.setItem(RAW_PRINTER_PORT_STORAGE_KEY, String(result.port));
+      setRawPrinterIp(result.ip);
+      setRawPrinterPort(String(result.port));
+      setRawPrinterOk(true);
+      toast.success(`RAW printer reachable: ${result.ip}:${result.port}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'RAW printer is not reachable');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const printRawTest = async () => {
+    const ip = rawPrinterIp.trim();
+    const port = Number(rawPrinterPort || 9100);
+    if (!ip) {
+      toast.error('Enter printer IP');
+      return;
+    }
+    setPrinting(true);
+    setError('');
+    try {
+      const command = buildTsplLabel({
+        title: 'Open-Factory.ru',
+        subtitle: 'RAW 9100 TEST',
+        qrValue: 'https://open-factory.ru',
+        footer: 'Wi-Fi RAW 9100',
+      });
+      const result = await printRawNetworkTspl(ip, command, 'Open-Factory RAW test', Number.isFinite(port) ? port : 9100);
+      window.localStorage.setItem(RAW_PRINTER_IP_STORAGE_KEY, ip);
+      window.localStorage.setItem(RAW_PRINTER_PORT_STORAGE_KEY, String(Number.isFinite(port) ? port : 9100));
+      setRawPrinterOk(true);
+      toast.success(`RAW test sent: ${result.printer}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'RAW test print failed');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  const printRawPlainTextTest = async () => {
+    const ip = rawPrinterIp.trim();
+    const port = Number(rawPrinterPort || 9100);
+    if (!ip) {
+      toast.error('Enter printer IP');
+      return;
+    }
+    setPrinting(true);
+    setError('');
+    try {
+      const command = [
+        'Open-Factory RAW 9100 smoke test',
+        `Printer: ${ip}:${Number.isFinite(port) ? port : 9100}`,
+        new Date().toLocaleString(),
+        '',
+        '\f',
+      ].join('\r\n');
+      const result = await printRawNetworkTspl(ip, command, 'Open-Factory RAW text test', Number.isFinite(port) ? port : 9100);
+      window.localStorage.setItem(RAW_PRINTER_IP_STORAGE_KEY, ip);
+      window.localStorage.setItem(RAW_PRINTER_PORT_STORAGE_KEY, String(Number.isFinite(port) ? port : 9100));
+      setRawPrinterOk(true);
+      toast.success(`RAW text test sent: ${result.printer}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'RAW text test failed');
+    } finally {
+      setPrinting(false);
+    }
+  };
+
   const handleOpenChange = (next: boolean) => {
     onOpenChange(next);
     if (next) {
@@ -212,6 +302,58 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
             </div>
           </div>
           )}
+
+          <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3">
+            <div className="flex items-start gap-2">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white">
+                <Wifi className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold text-slate-950">Wi-Fi RAW 9100</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Network label printer by IP. Browser talks to local Print Bridge, bridge sends TSPL to printer TCP port 9100.
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 grid grid-cols-[1fr_5rem] gap-2">
+              <input
+                value={rawPrinterIp}
+                onChange={(event) => {
+                  setRawPrinterIp(event.target.value);
+                  setRawPrinterOk(false);
+                }}
+                placeholder="192.168.1.143"
+                className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-950 outline-none focus:border-sky-500"
+              />
+              <input
+                value={rawPrinterPort}
+                onChange={(event) => {
+                  setRawPrinterPort(event.target.value);
+                  setRawPrinterOk(false);
+                }}
+                placeholder="9100"
+                inputMode="numeric"
+                className="min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm font-bold text-slate-950 outline-none focus:border-sky-500"
+              />
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-2 min-[390px]:grid-cols-3">
+              <Button type="button" variant="outline" className="h-auto min-h-11 rounded-xl border-sky-200 bg-white px-3 py-3 text-xs font-bold" onClick={checkRawPrinter} disabled={loading || !rawPrinterIp.trim()}>
+                {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wifi className="mr-2 h-4 w-4" />}
+                Check RAW
+              </Button>
+              <Button type="button" variant="outline" className="h-auto min-h-11 rounded-xl border-sky-200 bg-white px-3 py-3 text-xs font-bold" onClick={printRawPlainTextTest} disabled={printing || !rawPrinterIp.trim()}>
+                {printing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+                Text test
+              </Button>
+              <Button type="button" className="h-auto min-h-11 rounded-xl bg-sky-600 px-3 py-3 text-xs font-bold text-white hover:bg-sky-700" onClick={printRawTest} disabled={printing || !rawPrinterIp.trim()}>
+                {printing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Printer className="mr-2 h-4 w-4" />}
+                RAW test print
+              </Button>
+            </div>
+            {rawPrinterOk ? (
+              <p className="mt-2 text-[11px] font-bold text-sky-700">Saved. QR labels will use this RAW printer first.</p>
+            ) : null}
+          </div>
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3">
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Прямое USB-подключение</p>
