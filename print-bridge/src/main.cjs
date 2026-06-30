@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell } = require(
 const { autoUpdater } = require('electron-updater');
 const http = require('node:http');
 const https = require('node:https');
+const net = require('node:net');
 const { execFile } = require('node:child_process');
 const {
   existsSync,
@@ -18,6 +19,9 @@ const { homedir, platform, tmpdir } = require('node:os');
 const HTTP_PORT = Number(process.env.QR_PRINT_AGENT_PORT || 37931);
 const HTTPS_PORT = Number(process.env.QR_PRINT_AGENT_HTTPS_PORT || 37932);
 const DEFAULT_PRINTER = process.env.QR_PRINTER_NAME || '';
+const DEFAULT_RAW_PRINTER_PORT = Number(process.env.QR_RAW_PRINTER_PORT || 9100);
+const DISABLE_HTTPS = process.env.QR_PRINT_AGENT_DISABLE_HTTPS === '1';
+const DISABLE_AUTO_LAUNCH = process.env.QR_PRINT_AGENT_DISABLE_AUTO_LAUNCH === '1';
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const CERT_DIR = join(homedir(), '.open-factory', 'qr-print-agent');
 const CERT_PATH = join(CERT_DIR, 'localhost.crt');
@@ -68,6 +72,70 @@ function send(res, code, body) {
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
   });
   res.end(JSON.stringify(body));
+}
+
+function parseRequestUrl(req) {
+  return new URL(req.url || '/', 'http://127.0.0.1');
+}
+
+function normalizeRawPrinterTarget(ip, port) {
+  const host = String(ip || '').trim();
+  const targetPort = Number(port || DEFAULT_RAW_PRINTER_PORT);
+  if (!host || host.length > 255 || /[^a-zA-Z0-9.:-]/.test(host)) {
+    throw new Error('Invalid RAW printer host');
+  }
+  if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
+    throw new Error('Invalid RAW printer port');
+  }
+  return { host, port: targetPort };
+}
+
+function checkRawPrinter(ip, port) {
+  const target = normalizeRawPrinterTarget(ip, port);
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host: target.host, port: target.port });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error(`RAW printer ${target.host}:${target.port} is not reachable`));
+    }, 3500);
+
+    socket.once('connect', () => {
+      clearTimeout(timer);
+      socket.end();
+      resolve({ ok: true, reachable: true, ip: target.host, port: target.port });
+    });
+    socket.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
+
+function sendRawPrinter(ip, port, command) {
+  const target = normalizeRawPrinterTarget(ip, port);
+  const data = Buffer.from(String(command || ''), 'utf8');
+  if (data.length < 1) throw new Error('RAW command is empty');
+  if (data.length > 256 * 1024) throw new Error('RAW command is too large');
+
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host: target.host, port: target.port });
+    const timer = setTimeout(() => {
+      socket.destroy();
+      reject(new Error(`RAW printer ${target.host}:${target.port} timeout`));
+    }, 8000);
+
+    socket.once('connect', () => {
+      socket.write(data, () => socket.end());
+    });
+    socket.once('close', (hadError) => {
+      clearTimeout(timer);
+      if (!hadError) resolve({ ok: true, printer: `${target.host}:${target.port}`, bytes: data.length });
+    });
+    socket.once('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+  });
 }
 
 async function readJson(req) {
@@ -277,17 +345,46 @@ function createWindowsCertificate() {
 }
 
 function requestHandler(req, res) {
+  const url = parseRequestUrl(req);
   if (req.method === 'OPTIONS') return send(res, 200, { ok: true });
-  if (req.method === 'GET' && req.url === '/health') {
+  if (req.method === 'GET' && url.pathname === '/health') {
     return send(res, 200, { ok: true, app: 'Open-Factory Print Bridge', version: app.getVersion(), ...status });
   }
-  if (req.method === 'GET' && req.url === '/printers') {
+  if (req.method === 'GET' && url.pathname === '/raw/check') {
+    checkRawPrinter(url.searchParams.get('ip'), url.searchParams.get('port'))
+      .then((result) => send(res, 200, result))
+      .catch((e) => send(res, 502, {
+        ok: false,
+        reachable: false,
+        ip: url.searchParams.get('ip') || '',
+        port: Number(url.searchParams.get('port') || DEFAULT_RAW_PRINTER_PORT),
+        error: e.message || 'RAW printer is not reachable',
+      }));
+    return;
+  }
+  if (req.method === 'GET' && url.pathname === '/printers') {
     listPrinters()
       .then((printers) => send(res, 200, { ok: true, app: 'desktop', platform: platform(), configuredPrinter: selectedPrinter, printers, devices: [] }))
       .catch((e) => send(res, 500, { error: e.message || 'Не удалось получить принтеры' }));
     return;
   }
-  if (req.method === 'POST' && req.url === '/print') {
+  if (req.method === 'POST' && url.pathname === '/raw/print') {
+    readJson(req)
+      .then((body) => sendRawPrinter(body.ip, body.port, body.command || body.raw || body.tspl))
+      .then((result) => {
+        status.lastPrint = new Date().toLocaleString('ru-RU');
+        status.lastError = '';
+        pushStatus();
+        send(res, 200, result);
+      })
+      .catch((e) => {
+        status.lastError = e.message || 'RAW print failed';
+        pushStatus();
+        send(res, 502, { ok: false, error: status.lastError });
+      });
+    return;
+  }
+  if (req.method === 'POST' && url.pathname === '/print') {
     readJson(req)
       .then((body) => printImage(body.imageData, body.title, body.printer))
       .then((result) => send(res, 200, result))
@@ -303,6 +400,11 @@ function requestHandler(req, res) {
 
 function startServers() {
   http.createServer(requestHandler).listen(HTTP_PORT, '127.0.0.1');
+  if (DISABLE_HTTPS) {
+    status.api = 'http-only';
+    pushStatus();
+    return;
+  }
   if (ensureCertificate()) {
     https.createServer({ cert: readFileSync(CERT_PATH), key: readFileSync(KEY_PATH) }, requestHandler)
       .listen(HTTPS_PORT, '127.0.0.1', () => {
@@ -351,6 +453,7 @@ function createTray() {
 }
 
 function setupAutoLaunch() {
+  if (DISABLE_AUTO_LAUNCH) return;
   app.setLoginItemSettings({
     openAtLogin: true,
     openAsHidden: true,
