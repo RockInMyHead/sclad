@@ -1,5 +1,7 @@
 const LOCAL_PRINTER_AGENT_HTTP = 'http://127.0.0.1:37931';
 const LOCAL_PRINTER_AGENT_HTTPS = 'https://127.0.0.1:37932';
+export const RAW_PRINTER_IP_STORAGE_KEY = 'openfactory_raw_printer_ip';
+export const RAW_PRINTER_PORT_STORAGE_KEY = 'openfactory_raw_printer_port';
 const LOCAL_AGENT_UNAVAILABLE_MESSAGE =
   'Локальный агент печати недоступен на этом компьютере. Установите и запустите Open-Factory QR print agent для macOS или Windows, затем нажмите «Сканировать устройства» ещё раз. Если вы открыли сайт на телефоне или другом компьютере, USB-принтер, подключённый к Mac/ПК, отсюда не виден.';
 const LOCAL_AGENT_HTTPS_BLOCKED_MESSAGE =
@@ -24,6 +26,13 @@ export type LocalPrinterScanResult = {
   configuredPrinter?: string;
   printers: LocalPrinter[];
   devices: LocalPrinterDevice[];
+};
+
+export type RawPrinterCheckResult = {
+  ok: boolean;
+  reachable?: boolean;
+  ip: string;
+  port: number;
 };
 
 export function isLocalPrinterScanBlockedByBrowser(): boolean {
@@ -108,6 +117,43 @@ export async function printLocalPrinterImage(imageData: string, title: string, p
     const data = (await res.json().catch(() => ({}))) as { error?: string; printer?: string; output?: string };
     if (!res.ok) throw new Error(data.error || 'Не удалось отправить тестовую печать');
     return { printer: data.printer || printer || '', output: data.output };
+  } catch (e) {
+    throw normalizeLocalPrinterError(e);
+  }
+}
+
+export async function checkRawNetworkPrinter(ip: string, port = 9100): Promise<RawPrinterCheckResult> {
+  try {
+    const path = `/raw/check?ip=${encodeURIComponent(ip)}&port=${encodeURIComponent(String(port))}`;
+    const res = await fetchAgent(path, { method: 'GET' }, 5000);
+    const data = (await res.json().catch(() => ({}))) as Partial<RawPrinterCheckResult> & { error?: string };
+    if (!res.ok || !data.ok) throw new Error(data.error || 'RAW printer is not reachable');
+    return {
+      ok: Boolean(data.ok),
+      reachable: Boolean(data.reachable ?? data.ok),
+      ip: data.ip || ip,
+      port: Number(data.port || port),
+    };
+  } catch (e) {
+    throw normalizeLocalPrinterError(e);
+  }
+}
+
+export async function printRawNetworkTspl(
+  ip: string,
+  command: string,
+  title = 'Open-Factory RAW test',
+  port = 9100,
+): Promise<{ ok: boolean; printer: string; bytes?: number }> {
+  try {
+    const res = await fetchAgent('/raw/print', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ip, port, command, title }),
+    }, 12000);
+    const data = (await res.json().catch(() => ({}))) as { error?: string; ok?: boolean; printer?: string; bytes?: number };
+    if (!res.ok || !data.ok) throw new Error(data.error || 'RAW print failed');
+    return { ok: true, printer: data.printer || `${ip}:${port}`, bytes: data.bytes };
   } catch (e) {
     throw normalizeLocalPrinterError(e);
   }
