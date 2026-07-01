@@ -2,6 +2,7 @@ const LOCAL_PRINTER_AGENT_HTTP = 'http://127.0.0.1:37931';
 const LOCAL_PRINTER_AGENT_HTTPS = 'https://127.0.0.1:37932';
 export const RAW_PRINTER_IP_STORAGE_KEY = 'openfactory_raw_printer_ip';
 export const RAW_PRINTER_PORT_STORAGE_KEY = 'openfactory_raw_printer_port';
+export const LOCAL_PRINTER_NAME_STORAGE_KEY = 'openfactory_local_printer_name';
 const LOCAL_AGENT_UNAVAILABLE_MESSAGE =
   'Локальный агент печати недоступен на этом компьютере. Установите и запустите Open-Factory QR print agent для macOS или Windows, затем нажмите «Сканировать устройства» ещё раз. Если вы открыли сайт на телефоне или другом компьютере, USB-принтер, подключённый к Mac/ПК, отсюда не виден.';
 const LOCAL_AGENT_HTTPS_BLOCKED_MESSAGE =
