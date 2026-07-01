@@ -7,8 +7,10 @@ import {
 } from '@/lib/printTemplates';
 import { isBrowserUsbPrinterSupported, printBrowserUsbQrLabel } from '@/lib/browserUsbPrinter';
 import {
+  LOCAL_PRINTER_NAME_STORAGE_KEY,
   RAW_PRINTER_IP_STORAGE_KEY,
   RAW_PRINTER_PORT_STORAGE_KEY,
+  printLocalPrinterImage,
   printRawNetworkTspl,
 } from '@/lib/localPrinter';
 import { buildTsplLabel } from '@/lib/tsplLabel';
@@ -128,16 +130,16 @@ export async function printQrSvgDirect(
     const rawPrinted = await tryRawNetworkQrPrint(title, value);
     if (rawPrinted) return true;
 
-    if (isBrowserUsbPrinterSupported()) {
-      const browserUsbPrinted = await printBrowserUsbQrLabel(title, value);
-      if (browserUsbPrinted) return true;
-    }
-
     const imageData = printData
       ? await renderTemplateLabelPng(svg, printData, template || resolvePrintTemplate())
       : await renderQrLabelPng(svg, title, value);
     const localPrinted = await tryLocalQrPrintAgent(title, value, imageData);
     if (localPrinted) return true;
+
+    if (isBrowserUsbPrinterSupported()) {
+      const browserUsbPrinted = await printBrowserUsbQrLabel(title, value);
+      if (browserUsbPrinted) return true;
+    }
 
     throw new Error('Локальный агент печати не отвечает');
   } catch (e) {
@@ -208,21 +210,9 @@ export async function printQrTemplateFallback(
 }
 
 async function tryLocalQrPrintAgent(title: string, value: string, imageData: string): Promise<boolean> {
+  const printer = window.localStorage.getItem(LOCAL_PRINTER_NAME_STORAGE_KEY)?.trim() || undefined;
   try {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 4500);
-    const agentUrl = window.location.protocol === 'https:'
-      ? 'https://127.0.0.1:37932/print'
-      : 'http://127.0.0.1:37931/print';
-    const res = await fetch(agentUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, value, imageData }),
-      signal: controller.signal,
-    });
-    window.clearTimeout(timer);
-    const data = (await res.json().catch(() => ({}))) as { error?: string; printer?: string };
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    const data = await printLocalPrinterImage(imageData, title || value, printer);
     toast.success(`QR отправлен на локальный принтер${data.printer ? `: ${data.printer}` : ''}`);
     return true;
   } catch {
