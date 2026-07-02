@@ -11,6 +11,7 @@ import {
 import {
   connectLocalUsbPrinter,
   checkRawNetworkPrinter,
+  LOCAL_PRINTER_NAME_STORAGE_KEY,
   printLocalPrinterImage,
   printRawNetworkTspl,
   RAW_PRINTER_IP_STORAGE_KEY,
@@ -41,7 +42,7 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
   const [error, setError] = useState('');
   const [printers, setPrinters] = useState<LocalPrinter[]>([]);
   const [devices, setDevices] = useState<LocalPrinterDevice[]>([]);
-  const [selectedPrinter, setSelectedPrinter] = useState('');
+  const [selectedPrinter, setSelectedPrinter] = useState(() => window.localStorage.getItem(LOCAL_PRINTER_NAME_STORAGE_KEY) || '');
   const [agentPlatform, setAgentPlatform] = useState('');
   const [browserUsbPrinter, setBrowserUsbPrinter] = useState(() => getBrowserUsbPrinterName());
   const [rawPrinterIp, setRawPrinterIp] = useState(() => window.localStorage.getItem(RAW_PRINTER_IP_STORAGE_KEY) || '');
@@ -68,9 +69,13 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
       setPrinters(data.printers);
       setDevices(data.devices);
       setAgentPlatform(data.platform || '');
+      const savedPrinter = window.localStorage.getItem(LOCAL_PRINTER_NAME_STORAGE_KEY) || '';
+      const saved = data.printers.find((printer) => printer.name === savedPrinter)?.name;
       const defaultPrinter = data.printers.find((printer) => printer.isDefault)?.name;
       const configured = data.printers.find((printer) => printer.name === data.configuredPrinter)?.name;
-      setSelectedPrinter(configured || defaultPrinter || data.printers[0]?.name || '');
+      const nextPrinter = saved || configured || defaultPrinter || data.printers[0]?.name || '';
+      setSelectedPrinter(nextPrinter);
+      if (nextPrinter) window.localStorage.setItem(LOCAL_PRINTER_NAME_STORAGE_KEY, nextPrinter);
       if (!data.printers.length && !data.devices.length) {
         setError('Принтеры не найдены. Подключите QR-принтер по USB/Type-C, включите его и нажмите «Сканировать устройства» ещё раз. Если принтер уже подключён, добавьте его в системных настройках печати.');
       }
@@ -118,29 +123,24 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
   };
 
   const printTest = async (printer = selectedPrinter) => {
-    if (browserUsbPrinter) {
-      setPrinting(true);
-      setError('');
-      try {
-        await printBrowserUsbTestLabel();
-      } finally {
-        setPrinting(false);
-      }
-      return;
-    }
     if (browserBlocksLocalAgent) {
       setError('Локальный агент печати не отвечает. Для печати без установки нажмите «Подключить USB напрямую» в Chrome или Edge.');
       return;
     }
-    if (!printer) {
-      toast.error('Выберите принтер');
+    if (!printer && !browserUsbPrinter) {
+      toast.error('Выберите системный принтер или подключите USB напрямую');
       return;
     }
     setPrinting(true);
     setError('');
     try {
+      if (!printer && browserUsbPrinter) {
+        await printBrowserUsbTestLabel();
+        return;
+      }
       const imageData = renderOpenFactoryTestLabel();
       const result = await printLocalPrinterImage(imageData, 'Open-Factory.ru test', printer);
+      window.localStorage.setItem(LOCAL_PRINTER_NAME_STORAGE_KEY, result.printer || printer);
       toast.success(`Тестовая печать отправлена: ${result.printer}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось отправить тестовую печать');
@@ -399,7 +399,10 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
                   <button
                     key={printer.name}
                     type="button"
-                    onClick={() => setSelectedPrinter(printer.name)}
+                    onClick={() => {
+                      setSelectedPrinter(printer.name);
+                      window.localStorage.setItem(LOCAL_PRINTER_NAME_STORAGE_KEY, printer.name);
+                    }}
                     className={`box-border flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-2xl border px-3 py-2 text-left text-xs transition ${
                       selectedPrinter === printer.name
                         ? 'border-slate-950 bg-slate-950 text-white'
