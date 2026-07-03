@@ -11,8 +11,9 @@ import { VirtualWorkers } from './VirtualWorkers';
 import { WarehouseCameraRig } from './WarehouseCameraRig';
 import { SceneObjectMesh } from './SceneObjectMesh';
 import { useWarehouseStore } from '@/store/warehouseStore';
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import { EW_SCENE } from '@/lib/editorialWarehouse';
+import { toast } from 'sonner';
 
 export const WarehouseScene = () => {
   const shelves = useWarehouseStore((s) => s.shelves);
@@ -23,6 +24,27 @@ export const WarehouseScene = () => {
   const sceneObjects = useWarehouseStore((s) => s.sceneObjects);
   const activeRoomId = useWarehouseStore((s) => s.activeRoomId);
   const activeFloorIndex = useWarehouseStore((s) => s.activeFloorIndex);
+  const undoLastChange = useWarehouseStore((s) => s.undoLastChange);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+      const target = event.target;
+      const element = target instanceof HTMLElement ? target : null;
+      const tagName = element?.tagName.toLowerCase();
+      if (element?.isContentEditable || tagName === 'input' || tagName === 'textarea' || tagName === 'select') return;
+
+      event.preventDefault();
+      if (undoLastChange()) {
+        toast.success('Последнее действие отменено');
+      } else {
+        toast.info('Нечего отменять');
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undoLastChange]);
+
   const inActiveScope = (object: { roomId?: string; floorIndex?: number }) =>
     (object.roomId ?? activeRoomId) === activeRoomId && (object.floorIndex ?? 0) === activeFloorIndex;
   const visibleShelves = shelves.filter(inActiveScope);

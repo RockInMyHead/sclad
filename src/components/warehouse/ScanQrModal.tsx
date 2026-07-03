@@ -7,6 +7,7 @@ import {
   type Shelf,
   type Pallet,
   type Box,
+  type FloorZone,
   type QrEmbeddedItem,
 } from '@/store/warehouseStore';
 import {
@@ -40,7 +41,7 @@ import {
 import { Package, ScanLine, MapPin, LogOut, ImagePlus } from 'lucide-react';
 import { toast } from 'sonner';
 
-/** Отдельный контейнер для `scanFile` — нельзя вызывать, пока на том же id идёт камера */
+/** Отдельный контейнер для `scanFile` - нельзя вызывать, пока на том же id идет камера */
 const FILE_SCAN_HOST_ID = 'scan-qr-file-host';
 
 type Phase = 'scan' | 'result';
@@ -69,6 +70,54 @@ function boxLocationLabel(box: Box, shelves: Shelf[]) {
   return `${shelf?.name ?? 'Стеллаж'} · ярус ${box.shelfLevel + 1} · ячейка ${box.position + 1}`;
 }
 
+function zoneLabel(zone: FloorZone) {
+  return zone.name?.trim() || `Зона ${zone.id}`;
+}
+
+function normalizeScanName(value: string) {
+  return String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function isItemPhysicallyInsideZone(item: WarehouseItem, zone: FloorZone, shelves: Shelf[]) {
+  if (item.shelfId) {
+    const shelf = shelves.find((s) => s.id === item.shelfId);
+    if (!shelf) return false;
+    return (
+      shelf.position[0] >= zone.minX &&
+      shelf.position[0] <= zone.maxX &&
+      shelf.position[2] >= zone.minZ &&
+      shelf.position[2] <= zone.maxZ
+    );
+  }
+
+  if (!item.palletId && !item.boxId && item.groundPosition) {
+    return (
+      item.groundPosition[0] >= zone.minX &&
+      item.groundPosition[0] <= zone.maxX &&
+      item.groundPosition[1] >= zone.minZ &&
+      item.groundPosition[1] <= zone.maxZ
+    );
+  }
+
+  return false;
+}
+
+function pickScannedItem(items: WarehouseItem[], scanId: string, activeZone: FloorZone | null, shelves: Shelf[]) {
+  const exact = items.find((i) => i.id === scanId);
+  if (exact) return exact;
+
+  const scanName = normalizeScanName(scanId);
+  const candidates = items.filter((i) => normalizeScanName(i.name) === scanName);
+  if (candidates.length <= 1) return candidates[0] ?? null;
+
+  if (activeZone) {
+    const outsideTargetZone = candidates.find((i) => !isItemPhysicallyInsideZone(i, activeZone, shelves));
+    if (outsideTargetZone) return outsideTargetZone;
+  }
+
+  return candidates.find((i) => !i.shelfId && !i.palletId && !i.boxId) ?? candidates[candidates.length - 1] ?? null;
+}
+
 interface ScanQrModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -79,7 +128,9 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
   const boxes = useWarehouseStore((s) => s.boxes);
   const shelves = useWarehouseStore((s) => s.shelves);
   const pallets = useWarehouseStore((s) => s.pallets);
+  const floorZones = useWarehouseStore((s) => s.floorZones);
   const moveItemToPallet = useWarehouseStore((s) => s.moveItemToPallet);
+  const moveItemToFloorZone = useWarehouseStore((s) => s.moveItemToFloorZone);
   const removeItem = useWarehouseStore((s) => s.removeItem);
   const selectItem = useWarehouseStore((s) => s.selectItem);
   const setNavigationTargetFromItem = useWarehouseStore((s) => s.setNavigationTargetFromItem);
@@ -87,13 +138,16 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
   const [phase, setPhase] = useState<Phase>('scan');
   const [resolvedItemId, setResolvedItemId] = useState<string | null>(null);
   const [resolvedBoxId, setResolvedBoxId] = useState<string | null>(null);
-  /** Данные из JSON QR, если товара ещё нет в локальном списке — всё равно показываем карточку */
+  /** Данные из JSON QR, если товара еще нет в локальном списке - все равно показываем карточку */
   const [embeddedOnly, setEmbeddedOnly] = useState<QrEmbeddedItem | null>(null);
   const [manualRaw, setManualRaw] = useState('');
   const [cameraNote, setCameraNote] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [targetPalletId, setTargetPalletId] = useState<string>('');
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
+  const [activeZoneId, setActiveZoneId] = useState<string | null>(null);
+  const [queuedItemScans, setQueuedItemScans] = useState<string[]>([]);
+  const [scanStatus, setScanStatus] = useState<string | null>(null);
 
   const scanHandledRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -111,6 +165,9 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
     setCameraReady(false);
     setTargetPalletId('');
     setRemoveConfirmOpen(false);
+    setActiveZoneId(null);
+    setQueuedItemScans([]);
+    setScanStatus(null);
   }, []);
 
   const handleDialogOpenChange = (next: boolean) => {
@@ -130,6 +187,32 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
     () => (resolvedBoxId ? boxes.find((b) => b.id === resolvedBoxId) ?? null : null),
     [boxes, resolvedBoxId],
   );
+  const activeZone = useMemo(
+    () => (activeZoneId ? floorZones.find((z) => z.id === activeZoneId) ?? null : null),
+    [activeZoneId, floorZones],
+  );
+
+  const releaseScanner = useCallback(() => {
+    window.setTimeout(() => {
+      scanHandledRef.current = false;
+    }, 450);
+  }, []);
+
+  const moveItemsToZone = useCallback(
+    (itemIds: string[], zone: FloorZone) => {
+      const uniqueIds = Array.from(new Set(itemIds));
+      let moved = 0;
+      for (const itemId of uniqueIds) {
+        if (moveItemToFloorZone(itemId, zone.id)) moved += 1;
+      }
+      if (moved > 0) {
+        setNavigationTargetFromItem(zone.id, 'zone');
+        selectItem(zone.id, 'zone');
+      }
+      return moved;
+    },
+    [moveItemToFloorZone, selectItem, setNavigationTargetFromItem],
+  );
 
   const applyDecoded = useCallback(
     (text: string) => {
@@ -139,31 +222,77 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         const preview = raw.slice(0, 140).replace(/\s+/g, ' ');
         toast.error(
           preview.length > 0
-            ? `Код с камеры считан, но это не наш формат. Нужен JSON из «Товар и QR» (поле id) или obj_1. Начало: «${preview}${raw.length > 140 ? '…' : ''}»`
-            : 'Пустая строка с камеры — наведите на QR покрупнее или используйте «Фото QR» / поле ниже.',
+            ? `Код считан, но это не формат склада. Начало: «${preview}${raw.length > 140 ? '...' : ''}»`
+            : 'Пустая строка со сканера. Наведите на QR или штрихкод крупнее.',
         );
+        releaseScanner();
         return;
       }
       if (parsed.kind === 'draft') {
-        toast.error('Это черновик — сначала закрепите товар на палете');
+        toast.error('Это черновик. Сначала закрепите товар на складе.');
+        releaseScanner();
         return;
       }
-      const found = items.find((i) => i.id === parsed.id || i.name === parsed.id);
-      if (found) {
+
+      const foundZone = floorZones.find((z) => z.id === parsed.id || z.name === parsed.id);
+      if (foundZone) {
+        setActiveZoneId(foundZone.id);
         setEmbeddedOnly(null);
-        setResolvedItemId(parsed.id);
+        setResolvedItemId(null);
         setResolvedBoxId(null);
-        selectItem(parsed.id);
-        setNavigationTargetFromItem(parsed.id);
-        setPhase('result');
-        toast.success('Товар найден');
-        if (!useWarehouseStore.getState().navigationUserPosition) {
-          toast.info('Укажите на полу своё местоположение (кнопка «Где я»), чтобы увидеть маршрут к товару.', {
-            duration: 5500,
-          });
-        }
+        selectItem(foundZone.id, 'zone');
+        setNavigationTargetFromItem(foundZone.id, 'zone');
+        setPhase('scan');
+        setQueuedItemScans((current) => {
+          if (current.length === 0) {
+            const status = `Активная зона: ${zoneLabel(foundZone)}. Следующие товары будут переноситься сюда.`;
+            setScanStatus(status);
+            toast.success(status);
+            return current;
+          }
+          const resolvedIds = current
+            .map((scanId) => pickScannedItem(items, scanId, foundZone, shelves)?.id)
+            .filter((id): id is string => Boolean(id));
+          const moved = moveItemsToZone(resolvedIds, foundZone);
+          const status =
+            moved > 0
+              ? `Перенесено в зону «${zoneLabel(foundZone)}»: ${moved}`
+              : `Зона выбрана: ${zoneLabel(foundZone)}`;
+          setScanStatus(status);
+          toast.success(status);
+          return [];
+        });
+        releaseScanner();
         return;
       }
+
+      const found = pickScannedItem(items, parsed.id, activeZone, shelves);
+      if (found) {
+        if (activeZone) {
+          const moved = moveItemsToZone([found.id], activeZone);
+          if (moved > 0) {
+            const status = `Товар «${found.name || found.id}» перенесен в зону «${zoneLabel(activeZone)}»`;
+            setScanStatus(status);
+            toast.success(status);
+            setPhase('scan');
+            releaseScanner();
+            return;
+          }
+        }
+
+        setQueuedItemScans((current) => (current.includes(parsed.id) ? current : [...current, parsed.id]));
+        setScanStatus(`Товар добавлен в очередь: ${found.name || found.id}. Отсканируйте QR зоны.`);
+        setEmbeddedOnly(null);
+        setResolvedItemId(found.id);
+        setResolvedBoxId(null);
+        selectItem(found.id);
+        setNavigationTargetFromItem(found.id);
+        setPhase('scan');
+        toast.success('Товар добавлен в очередь');
+        releaseScanner();
+        return;
+      }
+
       const foundBox = boxes.find((b) => b.id === parsed.id || b.name === parsed.id);
       if (foundBox) {
         setEmbeddedOnly(null);
@@ -173,24 +302,21 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         setNavigationTargetFromItem(foundBox.id, 'box');
         setPhase('result');
         toast.success('Коробка найдена');
-        if (!useWarehouseStore.getState().navigationUserPosition) {
-          toast.info('Укажите на полу своё местоположение (кнопка «Где я»), чтобы увидеть маршрут к коробке.', {
-            duration: 5500,
-          });
-        }
+        releaseScanner();
         return;
       }
+
       setResolvedItemId(null);
       setResolvedBoxId(null);
       setEmbeddedOnly(parsed.embedded);
       setNavigationTargetFromItem(null);
       selectItem(null);
       setPhase('result');
-      toast.info('Данные из QR: товар не найден в текущем списке склада', { duration: 4500 });
+      toast.info('Данные из QR считаны, но объект не найден в текущем складе', { duration: 4500 });
+      releaseScanner();
     },
-    [boxes, items, selectItem, setNavigationTargetFromItem],
+    [activeZone, boxes, floorZones, items, moveItemsToZone, releaseScanner, selectItem, setNavigationTargetFromItem, shelves],
   );
-
   const applyDecodedFromImage = useCallback(
     async (file: File) => {
       const h = new Html5Qrcode(FILE_SCAN_HOST_ID, {
@@ -239,8 +365,8 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
     let startAttempts = 0;
 
     /**
-     * Без qrbox — сканирование всего кадра (устойчиво на узких/низких потоках камеры).
-     * Рамка с qrbox легко даёт min>max и min размер <50px → библиотека падает или не декодит.
+     * Без qrbox - сканирование всего кадра (устойчиво на узких/низких потоках камеры).
+     * Рамка с qrbox легко дает min>max и min размер <50px -> библиотека падает или не декодит.
      */
     const scanConfig = {
       fps: 10,
@@ -320,7 +446,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
       if (!cancelled) {
         const hint =
           typeof window !== 'undefined' && !window.isSecureContext
-            ? ' Откройте сайт по HTTPS (или localhost) — иначе браузер блокирует камеру.'
+            ? ' Откройте сайт по HTTPS (или localhost) - иначе браузер блокирует камеру.'
             : '';
         const detail =
           lastErr instanceof Error
@@ -370,7 +496,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
       toast.error('Не удалось разместить: целевая палета заполнена или не найдена');
       return;
     }
-    toast.success('Товар перемещён');
+    toast.success('Товар перемещен');
     onOpenChange(false);
   };
 
@@ -405,6 +531,33 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                 className="fixed left-0 top-0 h-px w-px overflow-hidden opacity-0 pointer-events-none"
                 aria-hidden
               />
+              {(activeZone || queuedItemScans.length > 0 || scanStatus) && (
+                <div className="space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-3">
+                  <div className="grid gap-2 text-xs font-mono text-muted-foreground sm:grid-cols-2">
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">Активная зона</span>
+                      <span className="font-semibold text-foreground">{activeZone ? zoneLabel(activeZone) : 'не выбрана'}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">Очередь товаров</span>
+                      <span className="font-semibold text-foreground">{queuedItemScans.length}</span>
+                    </div>
+                  </div>
+                  {scanStatus && <p className="text-xs font-mono text-primary">{scanStatus}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    {activeZone && (
+                      <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => setActiveZoneId(null)}>
+                        Сбросить зону
+                      </Button>
+                    )}
+                    {queuedItemScans.length > 0 && (
+                      <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => setQueuedItemScans([])}>
+                        Очистить очередь
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
               <div
                 id={readerId}
                 className="w-full flex-1 min-h-[56svh] rounded-2xl border border-border bg-black/40 overflow-hidden sm:min-h-[min(55vh,320px)] sm:flex-none"
@@ -448,7 +601,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                     }
                   }}
                   className="min-h-[96px] font-mono text-sm"
-                  placeholder='Вставьте JSON из QR или наведите USB-сканер сюда…'
+                  placeholder='Вставьте JSON из QR или наведите USB-сканер сюда...'
                 />
                 <div className="flex flex-wrap gap-2 sm:hidden">
                   <input
@@ -512,7 +665,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
           {phase === 'result' && embeddedOnly && !resolvedItem && !resolvedBox && (
             <div className="space-y-4">
               <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-100 font-mono leading-snug">
-                Товар с таким id нет в загруженном списке склада — ниже данные из отсканированного QR.
+                Товара с таким id нет в загруженном списке склада - ниже данные из отсканированного QR.
                 Обновите страницу или дождитесь синхронизации, чтобы появились действия «на палету».
               </div>
               <Card className="overflow-hidden border-primary/25 bg-card shadow-md">
@@ -632,7 +785,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                 <Label className="text-xs font-mono">Поставить на место (выберите палету)</Label>
                 <Select value={targetPalletId} onValueChange={setTargetPalletId}>
                   <SelectTrigger className="font-mono text-xs">
-                    <SelectValue placeholder="Куда поставить…" />
+                    <SelectValue placeholder="Куда поставить..." />
                   </SelectTrigger>
                   <SelectContent>
                     {palletOptions.map((o) => (
@@ -671,7 +824,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
           <AlertDialogHeader>
             <AlertDialogTitle className="font-mono">Забрать товар?</AlertDialogTitle>
             <AlertDialogDescription>
-              «{resolvedItem?.name ?? 'Товар'}» будет удалён со склада. Действие синхронизируется с сервером.
+              «{resolvedItem?.name ?? 'Товар'}» будет удален со склада. Действие синхронизируется с сервером.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
