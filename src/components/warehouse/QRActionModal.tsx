@@ -230,22 +230,48 @@ export const QRActionModal = () => {
         pos[0] <= selectedObject.maxX &&
         pos[1] >= selectedObject.minZ &&
         pos[1] <= selectedObject.maxZ;
+      const zoneShelves = shelves.filter((shelf) => inZone([shelf.position[0], shelf.position[2]]));
+      const zoneShelfIds = new Set(zoneShelves.map((shelf) => shelf.id));
+      const zonePalletIds = new Set(pallets.filter((pallet) => zoneShelfIds.has(pallet.shelfId)).map((pallet) => pallet.id));
+      const zoneShelfBoxIds = new Set(boxes.filter((box) => box.shelfId && zoneShelfIds.has(box.shelfId)).map((box) => box.id));
+      const belongsToZone = (item: { floorZoneId?: string | null; palletId?: string | null; boxId?: string | null; groundPosition?: [number, number] | null }) =>
+        item.floorZoneId === selectedObject.id ||
+        (!item.floorZoneId &&
+          ((!!item.palletId && zonePalletIds.has(item.palletId)) ||
+            (!!item.boxId && zoneShelfBoxIds.has(item.boxId)) ||
+            (!item.palletId && !item.boxId && inZone(item.groundPosition))));
       return [
+        ...zoneShelves.map((shelf) => ({
+          objectType: 'shelf' as const,
+          id: shelf.id,
+          name: shelf.name || shelf.id,
+          meta: `Стеллаж · ${pallets.filter((pallet) => pallet.shelfId === shelf.id).length} палет · ${boxes.filter((box) => box.shelfId === shelf.id).length} коробок`,
+        })),
+        ...pallets
+          .filter((pallet) => zonePalletIds.has(pallet.id))
+          .map((pallet) => ({
+            objectType: 'pallet' as const,
+            id: pallet.id,
+            name: pallet.name || pallet.id,
+            meta: `Палета на стеллаже · ${items.filter((item) => item.palletId === pallet.id && !item.boxId).length} тов.`,
+          })),
         ...boxes
-          .filter((box) => inZone(box.groundPosition))
+          .filter((box) => inZone(box.groundPosition) || (box.shelfId && zoneShelfIds.has(box.shelfId)))
           .map((box) => ({
             objectType: 'box' as const,
             id: box.id,
             name: box.name || box.id,
-            meta: `Коробка на полу · ${items.filter((item) => item.boxId === box.id).length} тов.`,
+            meta: `${box.shelfId ? 'Коробка на стеллаже' : 'Коробка на полу'} · ${items.filter((item) => item.boxId === box.id).length} тов.`,
           })),
         ...items
-          .filter((item) => !item.palletId && !item.boxId && inZone(item.groundPosition))
+          .filter((item) => belongsToZone(item))
           .map((item) => ({
             objectType: 'item' as const,
             id: item.id,
             name: getOneCDisplayName(oneCProducts, item.name || item.id, item.name || item.id),
-            meta: `${item.kind === 'coil' ? 'Бублик' : 'Товар'} на полу · ${item.quantity ?? 1} шт.`,
+            meta: `${item.kind === 'coil' ? 'Бублик' : 'Товар'} ${
+              item.boxId ? 'в коробке' : item.palletId ? 'на палете' : item.shelfId ? 'на стеллаже' : 'на полу'
+            } · ${item.quantity ?? 1} шт.`,
           })),
       ];
     }
@@ -303,15 +329,30 @@ export const QRActionModal = () => {
         .forEach((item) => addItemId(item.name || item.id));
     }
     if (selectedObjectType === 'zone' && 'minX' in selectedObject) {
+      const inZone = (pos?: [number, number] | null) =>
+        !!pos &&
+        pos[0] >= selectedObject.minX &&
+        pos[0] <= selectedObject.maxX &&
+        pos[1] >= selectedObject.minZ &&
+        pos[1] <= selectedObject.maxZ;
+      const zoneShelfIds = new Set(shelves.filter((shelf) => inZone([shelf.position[0], shelf.position[2]])).map((shelf) => shelf.id));
+      const zonePalletIds = new Set(pallets.filter((pallet) => zoneShelfIds.has(pallet.shelfId)).map((pallet) => pallet.id));
+      const zoneShelfBoxIds = new Set(boxes.filter((box) => box.shelfId && zoneShelfIds.has(box.shelfId)).map((box) => box.id));
       items
         .filter((item) => {
           const pos = item.groundPosition;
-          return !!pos && !item.palletId && !item.boxId && pos[0] >= selectedObject.minX && pos[0] <= selectedObject.maxX && pos[1] >= selectedObject.minZ && pos[1] <= selectedObject.maxZ;
+          return (
+            item.floorZoneId === selectedObject.id ||
+            (!item.floorZoneId &&
+              ((!!item.palletId && zonePalletIds.has(item.palletId)) ||
+                (!!item.boxId && zoneShelfBoxIds.has(item.boxId)) ||
+                (!item.palletId && !item.boxId && inZone(pos))))
+          );
         })
         .forEach((item) => addItemId(item.name || item.id));
     }
     return Array.from(ids);
-  }, [boxes, items, pallets, selectedObject, selectedObjectType]);
+  }, [boxes, items, pallets, selectedObject, selectedObjectType, shelves]);
 
   useEffect(() => {
     let cancelled = false;
