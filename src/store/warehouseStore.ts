@@ -110,6 +110,7 @@ export interface WarehouseItem {
   roomId?: string;
   floorIndex?: number;
   groundPosition?: [number, number] | null;
+  floorZoneId?: string | null;
   layer: number;
   position: number;
   quantity?: number;
@@ -358,8 +359,8 @@ interface WarehouseState {
   clearLayerAddTargetOnPallet: (palletId: string) => void;
   quickFillPallet: (palletId: string, count: number) => void;
   removeItem: (id: string) => void;
-  /** Перенести товар на другую палету (новый слой/позиция по правилам укладки) */
   moveItemToPallet: (itemId: string, targetPalletId: string) => boolean;
+  moveItemToFloorZone: (itemId: string, targetZoneId: string) => boolean;
   setTool: (tool: Tool) => void;
   selectShelf: (id: string | null) => void;
   selectItem: (id: string | null, type?: WarehouseObjectType) => void;
@@ -405,6 +406,7 @@ interface WarehouseState {
   addFloorZoneFromCorners: (a: [number, number], b: [number, number]) => void;
   updateFloorZoneFields: (id: string, fields: Partial<Pick<FloorZone, 'name' | 'kind'>>) => void;
   removeFloorZone: (id: string) => void;
+  undoLastChange: () => boolean;
   applyServerSnapshot: (snap: WarehouseSnapshot) => void;
   resetWarehouse: () => void;
 }
@@ -452,6 +454,36 @@ export function buildWarehouseSnapshotFromState(state: {
     sceneObjects: state.sceneObjects,
     gpsHome: state.gpsHome,
   };
+}
+
+const UNDO_STACK_LIMIT = 20;
+const undoStack: WarehouseSnapshot[] = [];
+
+function cloneSnapshot(snapshot: WarehouseSnapshot): WarehouseSnapshot {
+  return JSON.parse(JSON.stringify(snapshot)) as WarehouseSnapshot;
+}
+
+function pushWarehouseUndoSnapshot(state: WarehouseState): void {
+  undoStack.push(
+    cloneSnapshot(
+      buildWarehouseSnapshotFromState({
+        shelves: state.shelves,
+        pallets: state.pallets,
+        boxes: state.boxes,
+        items: state.items,
+        layerAddTargetByPallet: state.layerAddTargetByPallet,
+        pendingItemDims: state.pendingItemDims,
+        floorZones: state.floorZones,
+        floorPlan: state.floorPlan,
+        rooms: state.rooms,
+        activeRoomId: state.activeRoomId,
+        activeFloorIndex: state.activeFloorIndex,
+        sceneObjects: state.sceneObjects,
+        gpsHome: state.gpsHome,
+      }),
+    ),
+  );
+  if (undoStack.length > UNDO_STACK_LIMIT) undoStack.shift();
 }
 
 const ITEM_COLORS = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
@@ -575,6 +607,44 @@ export function getShelfLevelY(shelf: Pick<Shelf, 'beamTiers' | 'levelHeight' | 
 
 export function getShelfTotalHeight(shelf: Pick<Shelf, 'beamTiers' | 'levelHeight' | 'levelHeights'>): number {
   return normalizeShelfLevelHeights(shelf).reduce((sum, h) => sum + h, 0);
+}
+
+function normalizeStackName(value: string): string {
+  return String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function isItemInsideFloorZone(
+  item: WarehouseItem,
+  zone: FloorZone,
+  shelves: Shelf[],
+  activeRoomId: string,
+  activeFloorIndex: number,
+): boolean {
+  if (item.shelfId) {
+    const shelf = shelves.find((s) => s.id === item.shelfId);
+    return Boolean(
+      shelf &&
+        (shelf.roomId ?? activeRoomId) === (zone.roomId ?? activeRoomId) &&
+        (shelf.floorIndex ?? activeFloorIndex) === (zone.floorIndex ?? activeFloorIndex) &&
+        shelf.position[0] >= zone.minX &&
+        shelf.position[0] <= zone.maxX &&
+        shelf.position[2] >= zone.minZ &&
+        shelf.position[2] <= zone.maxZ,
+    );
+  }
+
+  if (item.groundPosition) {
+    return (
+      (item.roomId ?? activeRoomId) === (zone.roomId ?? activeRoomId) &&
+      (item.floorIndex ?? activeFloorIndex) === (zone.floorIndex ?? activeFloorIndex) &&
+      item.groundPosition[0] >= zone.minX &&
+      item.groundPosition[0] <= zone.maxX &&
+      item.groundPosition[1] >= zone.minZ &&
+      item.groundPosition[1] <= zone.maxZ
+    );
+  }
+
+  return false;
 }
 
 export function getGridLayout(count: number): [cols: number, rows: number] {
@@ -978,7 +1048,11 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   },
 
   removeSceneObject: (id) =>
-    set((state) => ({ sceneObjects: state.sceneObjects.filter((object) => object.id !== id) })),
+    set((state) => {
+      if (!state.sceneObjects.some((object) => object.id === id)) return state;
+      pushWarehouseUndoSnapshot(state);
+      return { sceneObjects: state.sceneObjects.filter((object) => object.id !== id) };
+    }),
 
   expandFloor: (direction) =>
     set((state) => {
@@ -1033,6 +1107,8 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
 
   removeShelf: (id) =>
     set((state) => {
+      if (!state.shelves.some((s) => s.id === id)) return state;
+      pushWarehouseUndoSnapshot(state);
       const palletIds = new Set(state.pallets.filter((p) => p.shelfId === id).map((p) => p.id));
       const boxIds = new Set(state.boxes.filter((b) => b.shelfId === id).map((b) => b.id));
       const layerAddTargetByPallet = { ...state.layerAddTargetByPallet };
@@ -1255,6 +1331,8 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
 
   removePallet: (id) =>
     set((state) => {
+      if (!state.pallets.some((p) => p.id === id)) return state;
+      pushWarehouseUndoSnapshot(state);
       const { [id]: _, ...restTargets } = state.layerAddTargetByPallet;
       const boxIdsOnPallet = new Set(state.boxes.filter(b => b.parentPalletId === id).map(b => b.id));
       return {
@@ -1491,14 +1569,18 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   },
 
   removeBox: (id) =>
-    set((state) => ({
-      boxes: state.boxes.filter((b) => b.id !== id),
-      items: state.items.filter((i) => i.boxId !== id),
-      selectedItemId: null,
-      selectedObjectType: null,
-      highlightedItemId: null,
-      highlightedObjectType: null,
-    })),
+    set((state) => {
+      if (!state.boxes.some((b) => b.id === id)) return state;
+      pushWarehouseUndoSnapshot(state);
+      return {
+        boxes: state.boxes.filter((b) => b.id !== id),
+        items: state.items.filter((i) => i.boxId !== id),
+        selectedItemId: null,
+        selectedObjectType: null,
+        highlightedItemId: null,
+        highlightedObjectType: null,
+      };
+    }),
 
   prepareNextLayerOnPallet: (palletId) =>
     set((state) => {
@@ -1706,6 +1788,8 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   removeItem: (id) =>
     set((state) => {
       const removed = state.items.find((i) => i.id === id);
+      if (!removed) return state;
+      pushWarehouseUndoSnapshot(state);
       let items = state.items.filter((i) => i.id !== id);
       if (removed?.kind === 'coil' && removed.coilStackId) {
         items = layoutCoilStack(items, removed.coilStackId);
@@ -1752,6 +1836,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
                 shelfLevel: 0,
                 shelfSlot: 0,
                 groundPosition: null,
+                floorZoneId: null,
                 roomId: targetPallet.roomId ?? shelf.roomId ?? state.activeRoomId,
                 floorIndex: targetPallet.floorIndex ?? shelf.floorIndex ?? state.activeFloorIndex,
                 layer: slot.layer,
@@ -1759,6 +1844,164 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
               }
             : i,
         ),
+      };
+    });
+    return success;
+  },
+
+  moveItemToFloorZone: (itemId, targetZoneId) => {
+    let success = false;
+    set((state) => {
+      const item = state.items.find((i) => i.id === itemId);
+      const zone = state.floorZones.find((z) => z.id === targetZoneId || z.name === targetZoneId);
+      if (!item || !zone) return state;
+
+      const stackName = normalizeStackName(item.name);
+      const stackTarget = stackName
+        ? state.items.find(
+            (i) =>
+              i.id !== item.id &&
+              normalizeStackName(i.name) === stackName &&
+              (i.kind ?? 'product') === (item.kind ?? 'product') &&
+              isItemInsideFloorZone(i, zone, state.shelves, state.activeRoomId, state.activeFloorIndex),
+          )
+        : null;
+
+      if (stackTarget) {
+        success = true;
+        const addedQuantity = Math.max(1, Math.floor(Number(item.quantity) || 1));
+        return {
+          items: state.items
+            .filter((i) => i.id !== item.id)
+            .map((i) =>
+              i.id === stackTarget.id
+                ? {
+                    ...i,
+                    quantity: Math.max(1, Math.floor(Number(i.quantity) || 1)) + addedQuantity,
+                    floorZoneId: zone.id,
+                  }
+                : i,
+            ),
+          selectedItemId: stackTarget.id,
+          selectedObjectType: 'item',
+          itemInfoOpen: false,
+          highlightedItemId: stackTarget.id,
+          highlightedObjectType: 'item',
+        };
+      }
+
+      const shelvesInZone = state.shelves
+        .filter(
+          (shelf) =>
+            (shelf.roomId ?? state.activeRoomId) === (zone.roomId ?? state.activeRoomId) &&
+            (shelf.floorIndex ?? 0) === (zone.floorIndex ?? state.activeFloorIndex) &&
+            shelf.position[0] >= zone.minX &&
+            shelf.position[0] <= zone.maxX &&
+            shelf.position[2] >= zone.minZ &&
+            shelf.position[2] <= zone.maxZ,
+        )
+        .sort((a, b) => a.position[2] - b.position[2] || a.position[0] - b.position[0] || a.id.localeCompare(b.id));
+
+      for (const shelf of shelvesInZone) {
+        const slotCount = getShelfSlotCount(shelf);
+        for (let level = 0; level < shelf.beamTiers; level += 1) {
+          for (let shelfSlot = 0; shelfSlot < slotCount; shelfSlot += 1) {
+            const existing = state.items.filter(
+              (i) =>
+                i.id !== itemId &&
+                !i.palletId &&
+                !i.boxId &&
+                i.shelfId === shelf.id &&
+                (i.shelfLevel ?? 0) === level &&
+                (i.shelfSlot ?? 0) === shelfSlot,
+            );
+            const slot = findSlot(existing);
+            if (!slot) continue;
+            if (
+              slot.layer * (item.sizeH + ITEM_LAYER_GAP_M) + item.sizeH >
+              Math.max(MIN_ITEM_DIM_M, getShelfLevelHeight(shelf, level) - SHELF_BEAM_H_M)
+            ) {
+              continue;
+            }
+
+            success = true;
+            return {
+              items: state.items.map((i) =>
+                i.id === itemId
+                  ? {
+                      ...i,
+                      palletId: null,
+                      boxId: null,
+                      shelfId: shelf.id,
+                      shelfLevel: level,
+                      shelfSlot,
+                      groundPosition: null,
+                      floorZoneId: zone.id,
+                      roomId: shelf.roomId ?? zone.roomId ?? state.activeRoomId,
+                      floorIndex: shelf.floorIndex ?? zone.floorIndex ?? state.activeFloorIndex,
+                      layer: slot.layer,
+                      position: slot.position,
+                    }
+                  : i,
+              ),
+              selectedItemId: itemId,
+              selectedObjectType: 'item',
+              itemInfoOpen: false,
+              highlightedItemId: itemId,
+              highlightedObjectType: 'item',
+            };
+          }
+        }
+      }
+
+      const zoneItems = state.items.filter(
+        (i) =>
+          i.id !== itemId &&
+          !i.palletId &&
+          !i.boxId &&
+          !i.shelfId &&
+          i.groundPosition &&
+          i.groundPosition[0] >= zone.minX &&
+          i.groundPosition[0] <= zone.maxX &&
+          i.groundPosition[1] >= zone.minZ &&
+          i.groundPosition[1] <= zone.maxZ,
+      );
+      const colCount = Math.max(1, Math.floor(Math.sqrt(zoneItems.length + 1)));
+      const cellW = Math.max(0.35, Math.min(1, (zone.maxX - zone.minX) / Math.max(1, colCount + 1)));
+      const cellD = Math.max(0.35, Math.min(1, (zone.maxZ - zone.minZ) / Math.max(1, colCount + 1)));
+      const index = zoneItems.length;
+      const col = index % colCount;
+      const row = Math.floor(index / colCount);
+      const x = Math.min(zone.maxX - 0.15, zone.minX + cellW * (col + 1));
+      const z = Math.min(zone.maxZ - 0.15, zone.minZ + cellD * (row + 1));
+
+      success = true;
+      const movedItems = state.items.map((i) =>
+        i.id === itemId
+          ? {
+              ...i,
+              palletId: null,
+              boxId: null,
+              shelfId: null,
+              shelfLevel: 0,
+              shelfSlot: 0,
+              groundPosition: [x, z] as [number, number],
+              floorZoneId: zone.id,
+              roomId: zone.roomId ?? state.activeRoomId,
+              floorIndex: zone.floorIndex ?? state.activeFloorIndex,
+              layer: 0,
+              position: 0,
+            }
+          : i,
+      );
+      const moved = movedItems.find((i) => i.id === itemId);
+      return {
+        items: moved?.kind === 'coil' && moved.coilStackId ? layoutCoilStack(movedItems, moved.coilStackId) : movedItems,
+        selectedItemId: itemId,
+        selectedObjectType: 'item',
+        itemInfoOpen: false,
+        highlightedItemId: itemId,
+        highlightedObjectType: 'item',
       };
     });
     return success;
@@ -1788,6 +2031,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       const minZ = Math.min(a[1], b[1]);
       const maxZ = Math.max(a[1], b[1]);
       if (maxX - minX < 0.35 || maxZ - minZ < 0.35) return { zoneDrawFirstCorner: null };
+      pushWarehouseUndoSnapshot(state);
       return {
         floorZones: [
           ...state.floorZones,
@@ -1807,9 +2051,53 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     }),
 
   removeFloorZone: (id) =>
-    set((state) => ({
-      floorZones: state.floorZones.filter((z) => z.id !== id),
-    })),
+    set((state) => {
+      if (!state.floorZones.some((z) => z.id === id)) return state;
+      pushWarehouseUndoSnapshot(state);
+      return {
+        floorZones: state.floorZones.filter((z) => z.id !== id),
+        selectedItemId: state.selectedItemId === id ? null : state.selectedItemId,
+        selectedObjectType: state.selectedItemId === id ? null : state.selectedObjectType,
+        itemInfoOpen: state.selectedItemId === id ? false : state.itemInfoOpen,
+        highlightedItemId: state.highlightedItemId === id ? null : state.highlightedItemId,
+        highlightedObjectType: state.highlightedItemId === id ? null : state.highlightedObjectType,
+      };
+    }),
+
+  undoLastChange: () => {
+    const snapshot = undoStack.pop();
+    if (!snapshot) return false;
+    setNextIdCounter(snapshot.nextId);
+    set({
+      shelves: snapshot.shelves,
+      pallets: snapshot.pallets,
+      boxes: snapshot.boxes,
+      items: snapshot.items,
+      layerAddTargetByPallet: snapshot.layerAddTargetByPallet,
+      pendingItemDims: snapshot.pendingItemDims ?? getDefaultPendingItemDims(),
+      floorZones: snapshot.floorZones ?? [],
+      floorPlan: normalizeFloorPlan(snapshot.floorPlan),
+      rooms: snapshot.rooms && snapshot.rooms.length > 0 ? snapshot.rooms : [DEFAULT_ROOM],
+      activeRoomId: snapshot.activeRoomId || DEFAULT_ROOM.id,
+      activeFloorIndex: Math.max(0, Math.floor(Number(snapshot.activeFloorIndex) || 0)),
+      sceneObjects: snapshot.sceneObjects ?? [],
+      gpsHome: snapshot.gpsHome ?? null,
+      selectedShelfId: null,
+      selectedItemId: null,
+      selectedObjectType: null,
+      itemInfoOpen: false,
+      highlightedItemId: null,
+      highlightedObjectType: null,
+      mobileInfoPanelOpen: false,
+      addItemTargetPalletId: null,
+      userLocationPickMode: false,
+      navigationUserPosition: null,
+      navigationTargetPosition: null,
+      zoneDrawFirstCorner: null,
+      zoneDrawCurrentPoint: null,
+    });
+    return true;
+  },
 
   updateFloorZoneFields: (id, fields) =>
     set((state) => ({
@@ -1882,6 +2170,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     })),
 
   applyServerSnapshot: (snap) => {
+    undoStack.length = 0;
     setNextIdCounter(snap.nextId ?? 1);
     const pending =
       snap.pendingItemDims &&
@@ -2020,6 +2309,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
               : i.boxId && technicalGroundBoxIds.has(i.boxId)
                 ? boxesById.get(i.boxId)?.groundPosition ?? null
                 : null,
+          floorZoneId: typeof i.floorZoneId === 'string' ? i.floorZoneId : null,
         }))
       : [];
     const normalizedBoxes = rawBoxes.filter((b) => !technicalGroundBoxIds.has(b.id));
@@ -2087,6 +2377,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   },
 
   resetWarehouse: () => {
+    undoStack.length = 0;
     setNextIdCounter(1);
     set({
       shelves: [],
