@@ -204,6 +204,171 @@ describe('warehouse store', () => {
     expect(useWarehouseStore.getState().floorZones).toEqual([]);
   });
 
+  it('moves an item into a scanned floor zone', () => {
+    useWarehouseStore.setState({
+      floorZones: [{ id: 'zone_storage', name: 'A1', kind: 'storage', minX: 10, maxX: 14, minZ: 20, maxZ: 24 }],
+      items: [{ ...groundItem, palletId: 'pallet_1', groundPosition: null, layer: 2, position: 3 }],
+    });
+
+    const moved = useWarehouseStore.getState().moveItemToFloorZone('item_on_floor', 'zone_storage');
+    const item = useWarehouseStore.getState().items[0];
+
+    expect(moved).toBe(true);
+    expect(item.palletId).toBeNull();
+    expect(item.boxId).toBeNull();
+    expect(item.shelfId).toBeNull();
+    expect(item.floorZoneId).toBe('zone_storage');
+    expect(item.groundPosition?.[0]).toBeGreaterThanOrEqual(10);
+    expect(item.groundPosition?.[0]).toBeLessThanOrEqual(14);
+    expect(item.groundPosition?.[1]).toBeGreaterThanOrEqual(20);
+    expect(item.groundPosition?.[1]).toBeLessThanOrEqual(24);
+    expect(item.layer).toBe(0);
+    expect(item.position).toBe(0);
+  });
+
+  it('moves an item into the first free shelf slot inside a scanned zone', () => {
+    useWarehouseStore.setState({
+      floorZones: [{ id: 'zone_storage', name: 'A1', kind: 'storage', minX: 10, maxX: 16, minZ: 20, maxZ: 26 }],
+      shelves: [
+        {
+          id: 'shelf_in_zone',
+          name: 'Стеллаж в зоне',
+          position: [12, 0, 22],
+          rotation: 0,
+          beamTiers: 2,
+          levelHeight: 1.8,
+          rackType: 'r1300',
+          width: 3.5,
+          depth: 1.2,
+        },
+      ],
+      items: [{ ...groundItem, id: 'move_me', palletId: null, boxId: null, shelfId: null, groundPosition: [0, 0], layer: 2, position: 3 }],
+    });
+
+    const moved = useWarehouseStore.getState().moveItemToFloorZone('move_me', 'zone_storage');
+    const item = useWarehouseStore.getState().items[0];
+
+    expect(moved).toBe(true);
+    expect(item.shelfId).toBe('shelf_in_zone');
+    expect(item.shelfLevel).toBe(0);
+    expect(item.shelfSlot).toBe(0);
+    expect(item.groundPosition).toBeNull();
+    expect(item.floorZoneId).toBe('zone_storage');
+    expect(item.layer).toBe(0);
+    expect(item.position).toBe(0);
+  });
+
+  it('stacks matching scanned items already stored in the target zone', () => {
+    useWarehouseStore.setState({
+      floorZones: [{ id: 'zone_storage', name: 'A1', kind: 'storage', minX: 10, maxX: 16, minZ: 20, maxZ: 26 }],
+      shelves: [
+        {
+          id: 'shelf_in_zone',
+          name: 'РЎС‚РµР»Р»Р°Р¶ РІ Р·РѕРЅРµ',
+          position: [12, 0, 22],
+          rotation: 0,
+          beamTiers: 2,
+          levelHeight: 1.8,
+          rackType: 'r1300',
+          width: 3.5,
+          depth: 1.2,
+        },
+      ],
+      items: [
+        {
+          ...groundItem,
+          id: 'stored_item',
+          name: 'Антикусь 1337',
+          shelfId: 'shelf_in_zone',
+          shelfLevel: 0,
+          shelfSlot: 0,
+          groundPosition: null,
+          floorZoneId: 'zone_storage',
+          quantity: 1,
+        },
+        {
+          ...groundItem,
+          id: 'move_me',
+          name: '  антикусь   1337  ',
+          groundPosition: [0, 0],
+          quantity: 1,
+        },
+      ],
+    });
+
+    const moved = useWarehouseStore.getState().moveItemToFloorZone('move_me', 'zone_storage');
+    const items = useWarehouseStore.getState().items;
+    const stored = items.find((item) => item.id === 'stored_item');
+
+    expect(moved).toBe(true);
+    expect(items.some((item) => item.id === 'move_me')).toBe(false);
+    expect(stored?.quantity).toBe(2);
+    expect(stored?.shelfId).toBe('shelf_in_zone');
+    expect(stored?.shelfSlot).toBe(0);
+    expect(useWarehouseStore.getState().selectedItemId).toBe('stored_item');
+  });
+
+  it('does not stack into an item that only has a stale floor zone marker', () => {
+    useWarehouseStore.setState({
+      floorZones: [{ id: 'zone_storage', name: 'A1', kind: 'storage', minX: 10, maxX: 16, minZ: 20, maxZ: 26 }],
+      shelves: [
+        {
+          id: 'target_shelf',
+          name: 'РЎС‚РµР»Р»Р°Р¶ РІ Р·РѕРЅРµ',
+          position: [12, 0, 22],
+          rotation: 0,
+          beamTiers: 2,
+          levelHeight: 1.8,
+          rackType: 'r1300',
+          width: 3.5,
+          depth: 1.2,
+        },
+        {
+          id: 'outside_shelf',
+          name: 'РЎС‚РµР»Р»Р°Р¶ РІРЅРµ Р·РѕРЅС‹',
+          position: [50, 0, 50],
+          rotation: 0,
+          beamTiers: 2,
+          levelHeight: 1.8,
+          rackType: 'r1300',
+          width: 3.5,
+          depth: 1.2,
+        },
+      ],
+      items: [
+        {
+          ...groundItem,
+          id: 'stale_item',
+          name: 'Антикусь 1337',
+          shelfId: 'outside_shelf',
+          shelfLevel: 0,
+          shelfSlot: 0,
+          groundPosition: null,
+          floorZoneId: 'zone_storage',
+          quantity: 1,
+        },
+        {
+          ...groundItem,
+          id: 'move_me',
+          name: 'Антикусь 1337',
+          groundPosition: [0, 0],
+          quantity: 1,
+        },
+      ],
+    });
+
+    const moved = useWarehouseStore.getState().moveItemToFloorZone('move_me', 'zone_storage');
+    const items = useWarehouseStore.getState().items;
+    const movedItem = items.find((item) => item.id === 'move_me');
+    const staleItem = items.find((item) => item.id === 'stale_item');
+
+    expect(moved).toBe(true);
+    expect(staleItem?.quantity).toBe(1);
+    expect(movedItem?.shelfId).toBe('target_shelf');
+    expect(movedItem?.shelfSlot).toBe(0);
+    expect(movedItem?.floorZoneId).toBe('zone_storage');
+  });
+
   it('clamps item dimensions and negative weight during item updates', () => {
     useWarehouseStore.setState({ items: [groundItem] });
 
