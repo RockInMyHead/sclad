@@ -6,6 +6,7 @@ import { FloorZones } from './FloorZones';
 import { ShelfMesh } from './ShelfMesh';
 import { GroundBoxMesh } from './GroundBoxMesh';
 import { GroundItemMesh } from './GroundItemMesh';
+import { GroundPalletMesh } from './GroundPalletMesh';
 import { NavigationRoute } from './NavigationRoute';
 import { VirtualWorkers } from './VirtualWorkers';
 import { WarehouseCameraRig } from './WarehouseCameraRig';
@@ -49,7 +50,9 @@ export const WarehouseScene = () => {
     (object.roomId ?? activeRoomId) === activeRoomId && (object.floorIndex ?? 0) === activeFloorIndex;
   const visibleShelves = shelves.filter(inActiveScope);
   const visibleShelfIds = new Set(visibleShelves.map((shelf) => shelf.id));
-  const visiblePallets = pallets.filter((pallet) => visibleShelfIds.has(pallet.shelfId) && inActiveScope(pallet));
+  const visiblePallets = pallets.filter((pallet) =>
+    pallet.shelfId ? visibleShelfIds.has(pallet.shelfId) && inActiveScope(pallet) : Boolean(pallet.groundPosition) && inActiveScope(pallet),
+  );
   const visibleBoxes = boxes.filter((box) =>
     box.shelfId ? visibleShelfIds.has(box.shelfId) : Boolean(box.groundPosition) && inActiveScope(box),
   );
@@ -60,6 +63,7 @@ export const WarehouseScene = () => {
     return Boolean(item.groundPosition) && inActiveScope(item);
   });
   const groundBoxes = visibleBoxes.filter((box) => !box.shelfId && box.groundPosition);
+  const groundPallets = visiblePallets.filter((pallet) => !pallet.shelfId && pallet.groundPosition);
   const groundItems = visibleItems.filter((item) => !item.palletId && !item.boxId && !item.shelfId && item.groundPosition);
 
   return (
@@ -145,6 +149,10 @@ export const WarehouseScene = () => {
 
         {groundBoxes.map((box) => (
           <GroundBoxMesh key={box.id} box={box} />
+        ))}
+
+        {groundPallets.map((pallet) => (
+          <GroundPalletMesh key={pallet.id} pallet={pallet} />
         ))}
 
         {groundItems.map((item) => (

@@ -43,6 +43,7 @@ function FloorExpandButton({
 
 export const WarehouseFloor = () => {
   const addShelf = useWarehouseStore((s) => s.addShelf);
+  const addGroundPallet = useWarehouseStore((s) => s.addGroundPallet);
   const addGroundBox = useWarehouseStore((s) => s.addGroundBox);
   const addGroundItem = useWarehouseStore((s) => s.addGroundItem);
   const addSceneObject = useWarehouseStore((s) => s.addSceneObject);
@@ -107,6 +108,13 @@ export const WarehouseFloor = () => {
       const sx = Math.round(x / snap) * snap;
       const sz = Math.round(z / snap) * snap;
       addShelf([sx, 0, sz]);
+    } else if (selectedTool === 'pallet' && canEditWarehouse) {
+      const createdId = addGroundPallet([x, z]);
+      if (createdId) {
+        toast.success('Палета поставлена в зоне хранения');
+      } else {
+        toast.error('Палету на пол можно поставить только в зоне хранения');
+      }
     } else if (selectedTool === 'box' && canEditWarehouse) {
       const createdId = addGroundBox([x, z]);
       if (createdId) {
