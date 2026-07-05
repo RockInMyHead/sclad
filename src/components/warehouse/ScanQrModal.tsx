@@ -118,6 +118,18 @@ function pickScannedItem(items: WarehouseItem[], scanId: string, activeZone: Flo
   return candidates.find((i) => !i.shelfId && !i.palletId && !i.boxId) ?? candidates[candidates.length - 1] ?? null;
 }
 
+type ScanTargetType = 'zone' | 'shelf' | 'pallet' | 'box';
+
+interface ScanTarget {
+  type: ScanTargetType;
+  id: string;
+  label: string;
+}
+
+function sameScanId(value: string | undefined, scanId: string) {
+  return normalizeScanName(value || '') === normalizeScanName(scanId);
+}
+
 interface ScanQrModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -130,7 +142,10 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
   const pallets = useWarehouseStore((s) => s.pallets);
   const floorZones = useWarehouseStore((s) => s.floorZones);
   const moveItemToPallet = useWarehouseStore((s) => s.moveItemToPallet);
+  const moveItemToBox = useWarehouseStore((s) => s.moveItemToBox);
+  const moveItemToShelf = useWarehouseStore((s) => s.moveItemToShelf);
   const moveItemToFloorZone = useWarehouseStore((s) => s.moveItemToFloorZone);
+  const movePalletToFloorZone = useWarehouseStore((s) => s.movePalletToFloorZone);
   const removeItem = useWarehouseStore((s) => s.removeItem);
   const selectItem = useWarehouseStore((s) => s.selectItem);
   const setNavigationTargetFromItem = useWarehouseStore((s) => s.setNavigationTargetFromItem);
@@ -145,7 +160,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
   const [cameraReady, setCameraReady] = useState(false);
   const [targetPalletId, setTargetPalletId] = useState<string>('');
   const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false);
-  const [activeZoneId, setActiveZoneId] = useState<string | null>(null);
+  const [activeTarget, setActiveTarget] = useState<ScanTarget | null>(null);
   const [queuedItemScans, setQueuedItemScans] = useState<string[]>([]);
   const [scanStatus, setScanStatus] = useState<string | null>(null);
 
@@ -165,7 +180,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
     setCameraReady(false);
     setTargetPalletId('');
     setRemoveConfirmOpen(false);
-    setActiveZoneId(null);
+    setActiveTarget(null);
     setQueuedItemScans([]);
     setScanStatus(null);
   }, []);
@@ -187,11 +202,6 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
     () => (resolvedBoxId ? boxes.find((b) => b.id === resolvedBoxId) ?? null : null),
     [boxes, resolvedBoxId],
   );
-  const activeZone = useMemo(
-    () => (activeZoneId ? floorZones.find((z) => z.id === activeZoneId) ?? null : null),
-    [activeZoneId, floorZones],
-  );
-
   const releaseScanner = useCallback(() => {
     window.setTimeout(() => {
       scanHandledRef.current = false;
@@ -207,11 +217,62 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
       }
       if (moved > 0) {
         setNavigationTargetFromItem(zone.id, 'zone');
-        selectItem(zone.id, 'zone');
       }
       return moved;
     },
     [moveItemToFloorZone, selectItem, setNavigationTargetFromItem],
+  );
+
+  const findScanTarget = useCallback(
+    (scanId: string): ScanTarget | null => {
+      const zone = floorZones.find((z) => z.id === scanId || sameScanId(z.name, scanId));
+      if (zone) return { type: 'zone', id: zone.id, label: zoneLabel(zone) };
+
+      const shelf = shelves.find((s) => s.id === scanId || sameScanId(s.name, scanId));
+      if (shelf) return { type: 'shelf', id: shelf.id, label: shelf.name || shelf.id };
+
+      const pallet = pallets.find((p) => p.id === scanId || sameScanId(p.name, scanId));
+      if (pallet) return { type: 'pallet', id: pallet.id, label: pallet.name || pallet.id };
+
+      const box = boxes.find((b) => b.id === scanId || sameScanId(b.name, scanId));
+      if (box) return { type: 'box', id: box.id, label: box.name || box.id };
+
+      return null;
+    },
+    [boxes, floorZones, pallets, shelves],
+  );
+
+  const moveItemsToTarget = useCallback(
+    (itemIds: string[], target: ScanTarget) => {
+      const uniqueIds = Array.from(new Set(itemIds));
+      let moved = 0;
+      for (const itemId of uniqueIds) {
+        let ok = false;
+        if (target.type === 'zone') ok = moveItemToFloorZone(itemId, target.id);
+        else if (target.type === 'shelf') ok = moveItemToShelf(itemId, target.id);
+        else if (target.type === 'pallet') ok = moveItemToPallet(itemId, target.id);
+        else if (target.type === 'box') ok = moveItemToBox(itemId, target.id);
+        if (ok) moved += 1;
+      }
+      if (moved > 0) {
+        setNavigationTargetFromItem(target.id, target.type);
+      }
+      return moved;
+    },
+    [moveItemToBox, moveItemToFloorZone, moveItemToPallet, moveItemToShelf, selectItem, setNavigationTargetFromItem],
+  );
+
+  const moveTargetObjectToTarget = useCallback(
+    (source: ScanTarget, target: ScanTarget) => {
+      if (source.id === target.id) return false;
+      if (source.type === 'pallet' && target.type === 'zone') {
+        const moved = movePalletToFloorZone(source.id, target.id);
+        if (moved) setNavigationTargetFromItem(source.id, 'pallet');
+        return moved;
+      }
+      return false;
+    },
+    [movePalletToFloorZone, setNavigationTargetFromItem],
   );
 
   const applyDecoded = useCallback(
@@ -234,13 +295,55 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         return;
       }
 
-      const foundZone = floorZones.find((z) => z.id === parsed.id || z.name === parsed.id);
-      if (foundZone) {
-        setActiveZoneId(foundZone.id);
+      const foundTarget = findScanTarget(parsed.id);
+      if (foundTarget) {
+        if (activeTarget?.type === 'zone' && foundTarget.type === 'pallet' && movePalletToFloorZone(foundTarget.id, activeTarget.id)) {
+          const status = `Палета «${foundTarget.label}» перенесена в «${activeTarget.label}»`;
+          setScanStatus(status);
+          toast.success(status);
+          setNavigationTargetFromItem(foundTarget.id, 'pallet');
+          setPhase('scan');
+          releaseScanner();
+          return;
+        }
+        setActiveTarget(foundTarget);
         setEmbeddedOnly(null);
         setResolvedItemId(null);
         setResolvedBoxId(null);
-        selectItem(foundZone.id, 'zone');
+        setNavigationTargetFromItem(foundTarget.id, foundTarget.type);
+        setPhase('scan');
+        setQueuedItemScans((current) => {
+          if (current.length === 0 && activeTarget && moveTargetObjectToTarget(activeTarget, foundTarget)) {
+            const status = `Перенесено в «${foundTarget.label}»: ${activeTarget.label}`;
+            setScanStatus(status);
+            toast.success(status);
+            return [];
+          }
+          if (current.length === 0) {
+            const status = `Активная цель: ${foundTarget.label}. Следующие товары будут переноситься сюда.`;
+            setScanStatus(status);
+            toast.success(status);
+            return current;
+          }
+          const resolvedIds = current
+            .map((scanId) => pickScannedItem(items, scanId, null, shelves)?.id)
+            .filter((id): id is string => Boolean(id));
+          const moved = moveItemsToTarget(resolvedIds, foundTarget);
+          const status = moved > 0 ? `Перенесено в «${foundTarget.label}»: ${moved}` : `Цель выбрана: ${foundTarget.label}`;
+          setScanStatus(status);
+          toast.success(status);
+          return [];
+        });
+        releaseScanner();
+        return;
+      }
+
+      const foundZone = floorZones.find((z) => z.id === parsed.id || z.name === parsed.id);
+      if (foundZone) {
+        setActiveTarget({ type: 'zone', id: foundZone.id, label: zoneLabel(foundZone) });
+        setEmbeddedOnly(null);
+        setResolvedItemId(null);
+        setResolvedBoxId(null);
         setNavigationTargetFromItem(foundZone.id, 'zone');
         setPhase('scan');
         setQueuedItemScans((current) => {
@@ -266,12 +369,12 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         return;
       }
 
-      const found = pickScannedItem(items, parsed.id, activeZone, shelves);
+      const found = pickScannedItem(items, parsed.id, null, shelves);
       if (found) {
-        if (activeZone) {
-          const moved = moveItemsToZone([found.id], activeZone);
+        if (activeTarget) {
+          const moved = moveItemsToTarget([found.id], activeTarget);
           if (moved > 0) {
-            const status = `Товар «${found.name || found.id}» перенесен в зону «${zoneLabel(activeZone)}»`;
+            const status = `Товар «${found.name || found.id}» перенесен в зону «${activeTarget.label}»`;
             setScanStatus(status);
             toast.success(status);
             setPhase('scan');
@@ -283,10 +386,8 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         setQueuedItemScans((current) => (current.includes(parsed.id) ? current : [...current, parsed.id]));
         setScanStatus(`Товар добавлен в очередь: ${found.name || found.id}. Отсканируйте QR зоны.`);
         setEmbeddedOnly(null);
-        setResolvedItemId(found.id);
+        setResolvedItemId(null);
         setResolvedBoxId(null);
-        selectItem(found.id);
-        setNavigationTargetFromItem(found.id);
         setPhase('scan');
         toast.success('Товар добавлен в очередь');
         releaseScanner();
@@ -298,7 +399,6 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         setEmbeddedOnly(null);
         setResolvedItemId(null);
         setResolvedBoxId(foundBox.id);
-        selectItem(foundBox.id, 'box');
         setNavigationTargetFromItem(foundBox.id, 'box');
         setPhase('result');
         toast.success('Коробка найдена');
@@ -315,7 +415,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
       toast.info('Данные из QR считаны, но объект не найден в текущем складе', { duration: 4500 });
       releaseScanner();
     },
-    [activeZone, boxes, floorZones, items, moveItemsToZone, releaseScanner, selectItem, setNavigationTargetFromItem, shelves],
+    [activeTarget, boxes, findScanTarget, floorZones, items, moveItemsToTarget, moveItemsToZone, movePalletToFloorZone, moveTargetObjectToTarget, releaseScanner, selectItem, setNavigationTargetFromItem, shelves],
   );
   const applyDecodedFromImage = useCallback(
     async (file: File) => {
@@ -531,12 +631,12 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                 className="fixed left-0 top-0 h-px w-px overflow-hidden opacity-0 pointer-events-none"
                 aria-hidden
               />
-              {(activeZone || queuedItemScans.length > 0 || scanStatus) && (
+              {(activeTarget || queuedItemScans.length > 0 || scanStatus) && (
                 <div className="space-y-2 rounded-2xl border border-primary/20 bg-primary/5 p-3">
                   <div className="grid gap-2 text-xs font-mono text-muted-foreground sm:grid-cols-2">
                     <div>
                       <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">Активная зона</span>
-                      <span className="font-semibold text-foreground">{activeZone ? zoneLabel(activeZone) : 'не выбрана'}</span>
+                      <span className="font-semibold text-foreground">{activeTarget ? activeTarget.label : 'не выбрана'}</span>
                     </div>
                     <div>
                       <span className="block text-[10px] uppercase tracking-wide text-muted-foreground">Очередь товаров</span>
@@ -545,8 +645,8 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
                   </div>
                   {scanStatus && <p className="text-xs font-mono text-primary">{scanStatus}</p>}
                   <div className="flex flex-wrap gap-2">
-                    {activeZone && (
-                      <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => setActiveZoneId(null)}>
+                    {activeTarget && (
+                      <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => setActiveTarget(null)}>
                         Сбросить зону
                       </Button>
                     )}
