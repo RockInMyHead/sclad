@@ -18,6 +18,7 @@ function ZoneMesh({
   zone,
   interactive,
   onDelete,
+  onCreatePallet,
   onCreateBox,
   onCreateItem,
   onCreateCoil,
@@ -26,6 +27,7 @@ function ZoneMesh({
   zone: FloorZone;
   interactive: boolean;
   onDelete: (id: string) => void;
+  onCreatePallet: (position: [number, number]) => void;
   onCreateBox: (position: [number, number]) => void;
   onCreateItem: (position: [number, number]) => void;
   onCreateCoil: (position: [number, number]) => void;
@@ -64,6 +66,10 @@ function ZoneMesh({
     }
     if (zone.kind !== 'storage') {
       toast.error(selectedTool === 'coil' ? 'Бублик можно поставить только в зоне хранения' : 'Товар на пол можно поставить только в зоне хранения');
+      return;
+    }
+    if (selectedTool === 'pallet') {
+      onCreatePallet([e.point.x, e.point.z]);
       return;
     }
     if (selectedTool === 'box') {
@@ -140,6 +146,7 @@ export const FloorZones = () => {
   const activeFloorIndex = useWarehouseStore((s) => s.activeFloorIndex);
   const selectedTool = useWarehouseStore((s) => s.selectedTool);
   const removeFloorZone = useWarehouseStore((s) => s.removeFloorZone);
+  const addGroundPallet = useWarehouseStore((s) => s.addGroundPallet);
   const addGroundBox = useWarehouseStore((s) => s.addGroundBox);
   const addGroundItem = useWarehouseStore((s) => s.addGroundItem);
   const selectItem = useWarehouseStore((s) => s.selectItem);
@@ -147,7 +154,15 @@ export const FloorZones = () => {
   const zoneDrawCurrentPoint = useWarehouseStore((s) => s.zoneDrawCurrentPoint);
   const selectedZoneKind = useWarehouseStore((s) => s.selectedZoneKind);
   const canEditWarehouse = useCanEditWarehouse();
-  const interactive = selectedTool === 'select' || (canEditWarehouse && ['delete', 'box', 'item', 'coil'].includes(selectedTool));
+  const interactive = selectedTool === 'select' || (canEditWarehouse && ['delete', 'pallet', 'box', 'item', 'coil'].includes(selectedTool));
+  const handleCreatePallet = (position: [number, number]) => {
+    const createdId = addGroundPallet(position);
+    if (createdId) {
+      toast.success('Палета поставлена в зоне хранения');
+    } else {
+      toast.error('Палету на пол можно поставить только в зоне хранения');
+    }
+  };
   const handleCreateBox = (position: [number, number]) => {
     const createdId = addGroundBox(position);
     if (createdId) {
@@ -195,6 +210,7 @@ export const FloorZones = () => {
           zone={zone}
           interactive={interactive}
           onDelete={removeFloorZone}
+          onCreatePallet={handleCreatePallet}
           onCreateBox={handleCreateBox}
           onCreateItem={handleCreateItem}
           onCreateCoil={handleCreateCoil}
