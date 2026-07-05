@@ -1,6 +1,9 @@
+import { Suspense, lazy, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, PackageCheck } from 'lucide-react';
+import { ArrowLeft, ClipboardCheck, PackageCheck, ScanLine } from 'lucide-react';
 import { useAuthStore } from '@/store/authStore';
+
+const ScanQrModal = lazy(() => import('@/components/warehouse/ScanQrModal').then((m) => ({ default: m.ScanQrModal })));
 
 const ACTIONS = [
   {
@@ -8,12 +11,28 @@ const ACTIONS = [
     label: 'Приёмка',
     description: 'Оприходование новых товаров на склад',
     icon: PackageCheck,
+    action: 'route' as const,
+  },
+  {
+    id: 'inventory',
+    label: 'Инвентаризация',
+    description: 'Проверка зоны или стеллажа по QR',
+    icon: ClipboardCheck,
+    action: 'route' as const,
+  },
+  {
+    id: 'scan',
+    label: 'Сканировать',
+    description: 'Сканирование QR и штрихкодов склада',
+    icon: ScanLine,
+    action: 'scan' as const,
   },
 ];
 
 export default function Actions() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
+  const [scanOpen, setScanOpen] = useState(false);
 
   return (
     <div className="flex min-h-screen flex-col bg-gradient-to-br from-slate-50 to-slate-100">
@@ -23,14 +42,13 @@ export default function Actions() {
             type="button"
             onClick={() => navigate('/app')}
             className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200"
+            aria-label="Назад"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
           <div>
             <h1 className="text-sm font-black uppercase tracking-wide text-slate-950">Действия</h1>
-            <p className="text-[11px] text-slate-500">
-              {user?.companyName || 'Склад'}
-            </p>
+            <p className="text-[11px] text-slate-500">{user?.companyName || 'Склад'}</p>
           </div>
         </div>
       </header>
@@ -43,8 +61,14 @@ export default function Actions() {
               <button
                 key={action.id}
                 type="button"
-                onClick={() => navigate(`/actions/${action.id}`)}
-                className="group flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:border-slate-300 hover:shadow-[0_4px_16px_rgba(15,23,42,0.08)] cursor-pointer"
+                onClick={() => {
+                  if (action.action === 'scan') {
+                    setScanOpen(true);
+                    return;
+                  }
+                  navigate(`/actions/${action.id}`);
+                }}
+                className="group flex cursor-pointer flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:border-slate-300 hover:shadow-[0_4px_16px_rgba(15,23,42,0.08)]"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-white transition-colors group-hover:bg-slate-800">
                   <Icon className="h-5 w-5" />
@@ -58,6 +82,10 @@ export default function Actions() {
           })}
         </div>
       </main>
+
+      <Suspense fallback={null}>
+        <ScanQrModal open={scanOpen} onOpenChange={setScanOpen} />
+      </Suspense>
     </div>
   );
 }

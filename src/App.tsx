@@ -26,6 +26,7 @@ const PublicItemView = lazy(() => import("./pages/PublicItemView.tsx"));
 const PrintConstructor = lazy(() => import("./pages/PrintConstructor.tsx"));
 const Actions = lazy(() => import("./pages/Actions.tsx"));
 const Receiving = lazy(() => import("./pages/Receiving.tsx"));
+const Inventory = lazy(() => import("./pages/Inventory.tsx"));
 
 const queryClient = new QueryClient();
 
@@ -113,6 +114,14 @@ const App = () => (
               element={
                 <ProtectedRoute permission="view_warehouse">
                   <Receiving />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/actions/inventory"
+              element={
+                <ProtectedRoute permission="view_warehouse">
+                  <Inventory />
                 </ProtectedRoute>
               }
             />
