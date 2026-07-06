@@ -26,6 +26,7 @@ import {
   X,
   Shapes,
   Building2,
+  Move,
   Plus,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -118,6 +119,7 @@ function CameraViewToggle({ compact, iconOnly }: { compact?: boolean; iconOnly?:
 }
 
 const allTools = [
+  { id: 'move' as const, icon: Move, label: 'Переместить', shortcut: 'G', adminOnly: false },
   { id: 'select' as const, icon: MousePointer2, label: 'Выбрать', shortcut: 'V', adminOnly: false },
   { id: 'shelf' as const, icon: Warehouse, label: 'Стеллаж', shortcut: 'S', adminOnly: false },
   { id: 'zone' as const, icon: LayoutGrid, label: 'Зона', shortcut: 'Z', adminOnly: false },

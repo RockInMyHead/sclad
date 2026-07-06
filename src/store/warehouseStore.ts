@@ -279,7 +279,7 @@ export interface WarehouseSnapshot {
   gpsHome?: [number, number] | null;
 }
 
-type Tool = 'select' | 'shelf' | 'pallet' | 'box' | 'item' | 'coil' | 'delete' | 'zone' | 'sceneObject';
+type Tool = 'select' | 'move' | 'shelf' | 'pallet' | 'box' | 'item' | 'coil' | 'delete' | 'zone' | 'sceneObject';
 
 /** Обзор: фиксированный ракурс на весь склад. Свободный: OrbitControls (вращение, зум). */
 export type CameraViewMode = 'overview' | 'free';
@@ -367,6 +367,12 @@ interface WarehouseState {
   moveItemToShelf: (itemId: string, targetShelfId: string) => boolean;
   moveItemToFloorZone: (itemId: string, targetZoneId: string) => boolean;
   movePalletToFloorZone: (palletId: string, targetZoneId: string) => boolean;
+  moveSelectedObjectToPosition: (position: [number, number]) => 'ok' | 'no-selection' | 'not-ground' | 'not-storage-zone';
+  moveSelectedObjectToShelfSlot: (
+    targetShelfId: string,
+    level: number,
+    shelfSlot: number,
+  ) => 'ok' | 'no-selection' | 'not-supported' | 'not-found' | 'occupied' | 'no-space' | 'too-tall';
   setTool: (tool: Tool) => void;
   selectShelf: (id: string | null) => void;
   selectItem: (id: string | null, type?: WarehouseObjectType) => void;
@@ -2263,20 +2269,404 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     return success;
   },
 
+  moveSelectedObjectToPosition: (position) => {
+    let result: 'ok' | 'no-selection' | 'not-ground' | 'not-storage-zone' = 'no-selection';
+    set((state) => {
+      const scopedZones = state.floorZones.filter(
+        (zone) => (zone.roomId ?? state.activeRoomId) === state.activeRoomId && (zone.floorIndex ?? 0) === state.activeFloorIndex,
+      );
+      const zone = getStorageZoneAtPosition(scopedZones, position);
+      const selectedId = state.selectedItemId;
+      const selectedType = state.selectedObjectType;
+
+      if (state.selectedShelfId) {
+        if (!zone) {
+          result = 'not-storage-zone';
+          return state;
+        }
+        const shelf = state.shelves.find((s) => s.id === state.selectedShelfId);
+        if (!shelf) return state;
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        return {
+          shelves: state.shelves.map((s) =>
+            s.id === shelf.id
+              ? {
+                  ...s,
+                  ...scopePatch(state),
+                  position: [position[0], s.position[1], position[1]] as [number, number, number],
+                }
+              : s,
+          ),
+        };
+      }
+
+      if (!selectedId || !selectedType) return state;
+
+      if (selectedType === 'zone') {
+        const floorZone = state.floorZones.find((z) => z.id === selectedId);
+        if (!floorZone) return state;
+        const width = floorZone.maxX - floorZone.minX;
+        const depth = floorZone.maxZ - floorZone.minZ;
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        return {
+          floorZones: state.floorZones.map((z) =>
+            z.id === floorZone.id
+              ? {
+                  ...z,
+                  ...scopePatch(state),
+                  minX: position[0] - width / 2,
+                  maxX: position[0] + width / 2,
+                  minZ: position[1] - depth / 2,
+                  maxZ: position[1] + depth / 2,
+                }
+              : z,
+          ),
+        };
+      }
+
+      if (!zone) {
+        result = 'not-storage-zone';
+        return state;
+      }
+
+      if (selectedType === 'pallet') {
+        const pallet = state.pallets.find((p) => p.id === selectedId);
+        if (!pallet) return state;
+        if (pallet.shelfId || !pallet.groundPosition) {
+          result = 'not-ground';
+          return state;
+        }
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        return {
+          pallets: state.pallets.map((p) =>
+            p.id === pallet.id
+              ? {
+                  ...p,
+                  ...scopePatch(state),
+                  shelfId: null,
+                  groundPosition: position,
+                  floorZoneId: zone.id,
+                }
+              : p,
+          ),
+        };
+      }
+
+      if (selectedType === 'box') {
+        const box = state.boxes.find((b) => b.id === selectedId);
+        if (!box) return state;
+        if (box.shelfId || box.parentPalletId || !box.groundPosition) {
+          result = 'not-ground';
+          return state;
+        }
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        return {
+          boxes: state.boxes.map((b) =>
+            b.id === box.id
+              ? {
+                  ...b,
+                  ...scopePatch(state),
+                  shelfId: null,
+                  parentPalletId: null,
+                  groundPosition: position,
+                }
+              : b,
+          ),
+        };
+      }
+
+      if (selectedType === 'item') {
+        const item = state.items.find((i) => i.id === selectedId);
+        if (!item) return state;
+        if (item.palletId || item.boxId || item.shelfId || !item.groundPosition) {
+          result = 'not-ground';
+          return state;
+        }
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        const movedItems = state.items.map((i) => {
+          if (item.kind === 'coil' && item.coilStackId && i.coilStackId === item.coilStackId && i.groundPosition) {
+            const dx = position[0] - item.groundPosition![0];
+            const dz = position[1] - item.groundPosition![1];
+            return {
+              ...i,
+              ...scopePatch(state),
+              floorZoneId: zone.id,
+              groundPosition: [i.groundPosition[0] + dx, i.groundPosition[1] + dz] as [number, number],
+            };
+          }
+          return i.id === item.id
+            ? {
+                ...i,
+                ...scopePatch(state),
+                palletId: null,
+                boxId: null,
+                shelfId: null,
+                groundPosition: position,
+                floorZoneId: zone.id,
+              }
+            : i;
+        });
+        return {
+          items: item.kind === 'coil' && item.coilStackId ? layoutCoilStack(movedItems, item.coilStackId) : movedItems,
+        };
+      }
+
+      return state;
+    });
+    return result;
+  },
+
+  moveSelectedObjectToShelfSlot: (targetShelfId, level, shelfSlot) => {
+    let result: 'ok' | 'no-selection' | 'not-supported' | 'not-found' | 'occupied' | 'no-space' | 'too-tall' = 'no-selection';
+    set((state) => {
+      const shelf = state.shelves.find((s) => s.id === targetShelfId);
+      if (!shelf || level < 0 || level >= shelf.beamTiers || shelfSlot < 0 || shelfSlot >= getShelfSlotCount(shelf)) {
+        result = 'not-found';
+        return state;
+      }
+
+      const selectedId = state.selectedItemId;
+      const selectedType = state.selectedObjectType;
+      if (!selectedId || !selectedType) return state;
+      if (selectedType === 'shelf' || selectedType === 'zone') {
+        result = 'not-supported';
+        return state;
+      }
+
+      const slotHasPallet = state.pallets.some(
+        (p) => p.id !== selectedId && p.shelfId === shelf.id && p.shelfLevel === level && p.position === shelfSlot,
+      );
+      const slotHasDirectBox = state.boxes.some(
+        (b) =>
+          b.id !== selectedId &&
+          !b.parentPalletId &&
+          b.shelfId === shelf.id &&
+          b.shelfLevel === level &&
+          b.position === shelfSlot,
+      );
+      const directItemsInSlot = state.items.filter(
+        (i) =>
+          i.id !== selectedId &&
+          !i.palletId &&
+          !i.boxId &&
+          i.shelfId === shelf.id &&
+          (i.shelfLevel ?? 0) === level &&
+          (i.shelfSlot ?? 0) === shelfSlot,
+      );
+
+      if (selectedType === 'pallet') {
+        const pallet = state.pallets.find((p) => p.id === selectedId);
+        if (!pallet) {
+          result = 'not-found';
+          return state;
+        }
+        if (slotHasPallet || slotHasDirectBox || directItemsInSlot.length > 0) {
+          result = 'occupied';
+          return state;
+        }
+
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        return {
+          pallets: state.pallets.map((p) =>
+            p.id === pallet.id
+              ? {
+                  ...p,
+                  roomId: shelf.roomId ?? state.activeRoomId,
+                  floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
+                  shelfId: shelf.id,
+                  shelfLevel: level,
+                  position: shelfSlot,
+                  groundPosition: null,
+                  floorZoneId: null,
+                  sizeW: getShelfPalletSlotWidth(shelf),
+                  sizeD: Math.min(PALLET_DEPTH_M, shelf.depth * 0.94),
+                }
+              : p,
+          ),
+          boxes: state.boxes.map((b) =>
+            b.parentPalletId === pallet.id
+              ? {
+                  ...b,
+                  roomId: shelf.roomId ?? state.activeRoomId,
+                  floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
+                  shelfId: shelf.id,
+                  shelfLevel: level,
+                  groundPosition: null,
+                }
+              : b,
+          ),
+          items: state.items.map((i) =>
+            i.palletId === pallet.id
+              ? {
+                  ...i,
+                  roomId: shelf.roomId ?? state.activeRoomId,
+                  floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
+                  groundPosition: null,
+                  floorZoneId: null,
+                }
+              : i,
+          ),
+          selectedItemId: pallet.id,
+          selectedObjectType: 'pallet',
+          itemInfoOpen: false,
+          highlightedItemId: pallet.id,
+          highlightedObjectType: 'pallet',
+        };
+      }
+
+      if (selectedType === 'box') {
+        const box = state.boxes.find((b) => b.id === selectedId);
+        if (!box) {
+          result = 'not-found';
+          return state;
+        }
+        if (slotHasPallet || slotHasDirectBox || directItemsInSlot.length > 0) {
+          result = 'occupied';
+          return state;
+        }
+
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        return {
+          boxes: state.boxes.map((b) =>
+            b.id === box.id
+              ? {
+                  ...b,
+                  roomId: shelf.roomId ?? state.activeRoomId,
+                  floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
+                  shelfId: shelf.id,
+                  shelfLevel: level,
+                  position: shelfSlot,
+                  parentPalletId: null,
+                  groundPosition: null,
+                }
+              : b,
+          ),
+          items: state.items.map((i) =>
+            i.boxId === box.id
+              ? {
+                  ...i,
+                  roomId: shelf.roomId ?? state.activeRoomId,
+                  floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
+                  groundPosition: null,
+                  floorZoneId: null,
+                }
+              : i,
+          ),
+          selectedItemId: box.id,
+          selectedObjectType: 'box',
+          itemInfoOpen: false,
+          highlightedItemId: box.id,
+          highlightedObjectType: 'box',
+        };
+      }
+
+      if (selectedType === 'item') {
+        const item = state.items.find((i) => i.id === selectedId);
+        if (!item) {
+          result = 'not-found';
+          return state;
+        }
+        if (slotHasPallet || slotHasDirectBox) {
+          result = 'occupied';
+          return state;
+        }
+
+        const stackName = normalizeStackName(item.name);
+        const stackTarget = stackName
+          ? directItemsInSlot.find(
+              (i) => normalizeStackName(i.name) === stackName && (i.kind ?? 'product') === (item.kind ?? 'product'),
+            )
+          : null;
+
+        if (stackTarget) {
+          pushWarehouseUndoSnapshot(state);
+          result = 'ok';
+          const addedQuantity = Math.max(1, Math.floor(Number(item.quantity) || 1));
+          return {
+            items: state.items
+              .filter((i) => i.id !== item.id)
+              .map((i) =>
+                i.id === stackTarget.id
+                  ? { ...i, quantity: Math.max(1, Math.floor(Number(i.quantity) || 1)) + addedQuantity }
+                  : i,
+              ),
+            selectedItemId: stackTarget.id,
+            selectedObjectType: 'item',
+            itemInfoOpen: false,
+            highlightedItemId: stackTarget.id,
+            highlightedObjectType: 'item',
+          };
+        }
+
+        const slot = findSlot(directItemsInSlot);
+        if (!slot) {
+          result = 'no-space';
+          return state;
+        }
+        if (
+          slot.layer * (item.sizeH + ITEM_LAYER_GAP_M) + item.sizeH >
+          Math.max(MIN_ITEM_DIM_M, getShelfLevelHeight(shelf, level) - SHELF_BEAM_H_M)
+        ) {
+          result = 'too-tall';
+          return state;
+        }
+
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        return {
+          items: state.items.map((i) =>
+            i.id === item.id
+              ? {
+                  ...i,
+                  palletId: null,
+                  boxId: null,
+                  shelfId: shelf.id,
+                  shelfLevel: level,
+                  shelfSlot,
+                  roomId: shelf.roomId ?? state.activeRoomId,
+                  floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
+                  groundPosition: null,
+                  floorZoneId: null,
+                  layer: slot.layer,
+                  position: slot.position,
+                }
+              : i,
+          ),
+          selectedItemId: item.id,
+          selectedObjectType: 'item',
+          itemInfoOpen: false,
+          highlightedItemId: item.id,
+          highlightedObjectType: 'item',
+        };
+      }
+
+      result = 'not-supported';
+      return state;
+    });
+    return result;
+  },
+
   setTool: (tool) =>
-    set({
+    set((state) => ({
       selectedTool: tool,
-      selectedShelfId: null,
-      selectedItemId: null,
-      selectedObjectType: null,
-      itemInfoOpen: false,
+      selectedShelfId: tool === 'move' ? state.selectedShelfId : null,
+      selectedItemId: tool === 'move' ? state.selectedItemId : null,
+      selectedObjectType: tool === 'move' ? state.selectedObjectType : null,
+      itemInfoOpen: tool === 'move' ? state.itemInfoOpen : false,
       addItemTargetPalletId: null,
       highlightedItemId: null,
       highlightedObjectType: null,
       userLocationPickMode: false,
       zoneDrawFirstCorner: null,
       zoneDrawCurrentPoint: null,
-    }),
+    })),
 
   setSelectedZoneKind: (k) => set({ selectedZoneKind: k }),
 
@@ -2364,13 +2754,13 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   setZoneDrawCurrentPoint: (point) => set({ zoneDrawCurrentPoint: point }),
   selectShelf: (id) => set({ selectedShelfId: id, selectedItemId: null, selectedObjectType: null, itemInfoOpen: false }),
   selectItem: (id, type = 'item') =>
-    set({
+    set((state) => ({
       selectedItemId: id,
       selectedObjectType: id ? type : null,
-      itemInfoOpen: Boolean(id),
+      itemInfoOpen: state.selectedTool === 'move' ? false : Boolean(id),
       highlightedItemId: id,
       highlightedObjectType: id ? type : null,
-    }),
+    })),
   highlightItem: (id, type = 'item') => set({ highlightedItemId: id, highlightedObjectType: id ? type : null }),
 
   setUserLocationPickMode: (v) => set({ userLocationPickMode: v }),
