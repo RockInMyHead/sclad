@@ -156,7 +156,7 @@ export interface FloorZone {
   maxZ: number;
 }
 
-export type WarehouseObjectType = 'item' | 'box' | 'pallet' | 'shelf' | 'zone';
+export type WarehouseObjectType = 'item' | 'box' | 'pallet' | 'shelf' | 'zone' | 'sceneObject';
 
 export interface WarehouseFloorPlan {
   width: number;
@@ -2303,6 +2303,24 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
 
       if (!selectedId || !selectedType) return state;
 
+      if (selectedType === 'sceneObject') {
+        const sceneObject = state.sceneObjects.find((object) => object.id === selectedId);
+        if (!sceneObject) return state;
+        pushWarehouseUndoSnapshot(state);
+        result = 'ok';
+        return {
+          sceneObjects: state.sceneObjects.map((object) =>
+            object.id === sceneObject.id
+              ? {
+                  ...object,
+                  ...scopePatch(state),
+                  position: [position[0], state.activeFloorIndex * 3.2, position[1]] as [number, number, number],
+                }
+              : object,
+          ),
+        };
+      }
+
       if (selectedType === 'zone') {
         const floorZone = state.floorZones.find((z) => z.id === selectedId);
         if (!floorZone) return state;
@@ -2757,7 +2775,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     set((state) => ({
       selectedItemId: id,
       selectedObjectType: id ? type : null,
-      itemInfoOpen: state.selectedTool === 'move' ? false : Boolean(id),
+      itemInfoOpen: state.selectedTool === 'move' || type === 'sceneObject' ? false : Boolean(id),
       highlightedItemId: id,
       highlightedObjectType: id ? type : null,
     })),
