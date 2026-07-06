@@ -360,15 +360,29 @@ function ObjectModel({ kind, label, color }: { kind: WarehouseSceneObject['kind'
 export function SceneObjectMesh({ object }: { object: WarehouseSceneObject }) {
   const [hovered, setHovered] = useState(false);
   const selectedTool = useWarehouseStore((s) => s.selectedTool);
+  const selectedItemId = useWarehouseStore((s) => s.selectedItemId);
+  const selectedObjectType = useWarehouseStore((s) => s.selectedObjectType);
+  const highlightedItemId = useWarehouseStore((s) => s.highlightedItemId);
+  const highlightedObjectType = useWarehouseStore((s) => s.highlightedObjectType);
+  const selectItem = useWarehouseStore((s) => s.selectItem);
   const removeSceneObject = useWarehouseStore((s) => s.removeSceneObject);
   const canEditWarehouse = useCanEditWarehouse();
   const color = COLORS[object.kind] || '#64748b';
   const [x, y, z] = object.position;
   const label = object.name || SCENE_OBJECT_LABELS[object.kind];
+  const isSelected =
+    (selectedObjectType === 'sceneObject' && selectedItemId === object.id) ||
+    (highlightedObjectType === 'sceneObject' && highlightedItemId === object.id);
 
   const handleClick = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
-    if (selectedTool === 'delete' && canEditWarehouse) removeSceneObject(object.id);
+    if (selectedTool === 'delete' && canEditWarehouse) {
+      removeSceneObject(object.id);
+      return;
+    }
+    if (selectedTool === 'select' || (selectedTool === 'move' && canEditWarehouse)) {
+      selectItem(isSelected ? null : object.id, 'sceneObject');
+    }
   };
 
   return (
@@ -380,7 +394,7 @@ export function SceneObjectMesh({ object }: { object: WarehouseSceneObject }) {
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);
-        document.body.style.cursor = selectedTool === 'delete' ? 'not-allowed' : 'pointer';
+        document.body.style.cursor = selectedTool === 'delete' ? 'not-allowed' : selectedTool === 'move' ? 'move' : 'pointer';
       }}
       onPointerOut={() => {
         setHovered(false);
@@ -388,7 +402,19 @@ export function SceneObjectMesh({ object }: { object: WarehouseSceneObject }) {
       }}
     >
       <ObjectModel kind={object.kind} label={label} color={color} />
-      <Label text={label} y={2.55} visible={hovered} />
+      <Label text={label} y={2.55} visible={hovered || isSelected} />
+      {(isSelected || (hovered && selectedTool === 'delete')) && (
+        <mesh position={[0, 1.15, 0]}>
+          <boxGeometry args={[3.75, 2.55, 2.05]} />
+          <meshBasicMaterial
+            color={selectedTool === 'delete' ? '#ef4444' : '#3b82f6'}
+            wireframe
+            transparent
+            opacity={0.55}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
     </group>
   );
 }
