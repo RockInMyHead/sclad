@@ -23,6 +23,7 @@ import {
 import { useCanEditWarehouse } from '@/store/authStore';
 import { ThreeEvent } from '@react-three/fiber';
 import { Group } from 'three';
+import { toast } from 'sonner';
 import { BoxMesh } from './BoxMesh';
 
 interface ShelfMeshProps {
@@ -57,6 +58,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
   const addPallet = useWarehouseStore((s) => s.addPallet);
   const addBox = useWarehouseStore((s) => s.addBox);
   const openAddItemDialog = useWarehouseStore((s) => s.openAddItemDialog);
+  const moveSelectedObjectToShelfSlot = useWarehouseStore((s) => s.moveSelectedObjectToShelfSlot);
   const isSelected = selectedShelfId === shelf.id;
   const focusedObjectType = selectedObjectType || highlightedObjectType;
   const focusedItemId = focusedObjectType === 'item' ? selectedItemId || highlightedItemId : null;
@@ -70,7 +72,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (selectedTool === 'select') selectShelf(shelf.id);
+    if (selectedTool === 'select' || selectedTool === 'move') selectShelf(shelf.id);
     else if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id);
   };
 
@@ -78,7 +80,21 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
     e.stopPropagation();
     if (selectedTool === 'delete' && canEditWarehouse) { removeShelf(shelf.id); return; }
     if (!canEditWarehouse) {
-      if (selectedTool === 'select') selectShelf(shelf.id);
+      if (selectedTool === 'select' || selectedTool === 'move') selectShelf(shelf.id);
+      return;
+    }
+    if (selectedTool === 'move') {
+      if (slot === undefined) {
+        selectShelf(shelf.id);
+        return;
+      }
+      const result = moveSelectedObjectToShelfSlot(shelf.id, level, slot);
+      if (result === 'ok') toast.success('Объект перемещён в ячейку стеллажа');
+      else if (result === 'no-selection') toast.error('Сначала выберите объект');
+      else if (result === 'occupied') toast.error('Ячейка занята');
+      else if (result === 'too-tall') toast.error('Объект не помещается по высоте');
+      else if (result === 'not-supported') toast.error('Этот объект нельзя переместить в ячейку');
+      else toast.error('Не удалось переместить объект');
       return;
     }
     if (selectedTool === 'pallet') addPallet(shelf.id, level);
@@ -91,12 +107,12 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
     e.stopPropagation();
     if (selectedTool === 'item' && canEditWarehouse) openAddItemDialog(palletId);
     else if (selectedTool === 'delete' && canEditWarehouse) removePallet(palletId);
-    else if (selectedTool === 'select') selectItem(palletId, 'pallet');
+    else if (selectedTool === 'select' || selectedTool === 'move') selectItem(palletId, 'pallet');
   };
 
   const handleItemClick = (id: string) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (selectedTool === 'select') selectItem(id);
+    if (selectedTool === 'select' || selectedTool === 'move') selectItem(id);
     else if (selectedTool === 'delete' && canEditWarehouse) removeItem(id);
     else if (selectedTool === 'item' && canEditWarehouse) {
       const found = items.find((i) => i.id === id);
@@ -165,7 +181,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
           key={`post-${i}`}
           position={[x, totalHeight / 2, z]}
           castShadow
-          onClick={(e) => { e.stopPropagation(); if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id); else if (selectedTool === 'select') selectShelf(shelf.id); }}
+          onClick={(e) => { e.stopPropagation(); if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id); else if (selectedTool === 'select' || selectedTool === 'move') selectShelf(shelf.id); }}
         >
           <boxGeometry args={[POST_SIZE, totalHeight, POST_SIZE]} />
           <meshStandardMaterial color={selectedTool === 'delete' ? '#ef4444' : postColor} metalness={0.12} roughness={0.42} />
@@ -213,7 +229,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
                   <meshBasicMaterial
                     color={focusMode ? '#cbd5e1' : '#38bdf8'}
                     transparent
-                    opacity={focusMode ? 0.035 : selectedTool === 'pallet' || selectedTool === 'box' ? 0.22 : 0.08}
+                    opacity={focusMode ? 0.035 : selectedTool === 'pallet' || selectedTool === 'box' || selectedTool === 'move' ? 0.22 : 0.08}
                   />
                 </mesh>
               );

@@ -47,6 +47,7 @@ export const WarehouseFloor = () => {
   const addGroundBox = useWarehouseStore((s) => s.addGroundBox);
   const addGroundItem = useWarehouseStore((s) => s.addGroundItem);
   const addSceneObject = useWarehouseStore((s) => s.addSceneObject);
+  const moveSelectedObjectToPosition = useWarehouseStore((s) => s.moveSelectedObjectToPosition);
   const floorPlan = useWarehouseStore((s) => s.floorPlan);
   const expandFloor = useWarehouseStore((s) => s.expandFloor);
   const selectedTool = useWarehouseStore((s) => s.selectedTool);
@@ -78,6 +79,15 @@ export const WarehouseFloor = () => {
     if (userLocationPickMode) {
       setNavigationUserPosition([x, z]);
       toast.success('Точка «где я» сохранена');
+      return;
+    }
+
+    if (selectedTool === 'move' && canEditWarehouse) {
+      const result = moveSelectedObjectToPosition([x, z]);
+      if (result === 'ok') toast.success('Объект перемещён');
+      else if (result === 'no-selection') toast.error('Сначала выберите объект');
+      else if (result === 'not-ground') toast.error('Этот объект пока можно перемещать только через QR или ячейки стеллажа');
+      else toast.error('Перемещать можно только внутри зоны хранения');
       return;
     }
 
