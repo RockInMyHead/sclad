@@ -39,6 +39,8 @@ export const GroundBoxMesh = ({ box }: GroundBoxMeshProps) => {
       } else {
         addGroundItem([x, z]);
       }
+    } else if (selectedTool === 'rotate' && canEditWarehouse) {
+      selectItem(box.id, 'box');
     } else if (boxItems.length === 1 && /^Коробка\s+\d+$/i.test(box.name.trim())) {
       selectItem(boxItems[0].id, 'item');
     } else {
@@ -50,6 +52,7 @@ export const GroundBoxMesh = ({ box }: GroundBoxMeshProps) => {
     <group
       ref={ref}
       position={[x, 0.025, z]}
+      rotation={[0, box.rotation ?? 0, 0]}
       onClick={handleClick}
       onPointerOver={(e) => {
         e.stopPropagation();

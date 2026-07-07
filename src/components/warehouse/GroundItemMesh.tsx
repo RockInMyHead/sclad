@@ -49,6 +49,7 @@ export const GroundItemMesh = ({ item }: GroundItemMeshProps) => {
     <group
       ref={ref}
       position={[x, 0.025, z]}
+      rotation={[0, item.rotation ?? 0, 0]}
       onClick={handleClick}
       onPointerOver={(e) => {
         e.stopPropagation();

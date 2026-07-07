@@ -380,7 +380,7 @@ export function SceneObjectMesh({ object }: { object: WarehouseSceneObject }) {
       removeSceneObject(object.id);
       return;
     }
-    if (selectedTool === 'select' || (selectedTool === 'move' && canEditWarehouse)) {
+    if (selectedTool === 'select' || ((selectedTool === 'move' || selectedTool === 'rotate') && canEditWarehouse)) {
       selectItem(isSelected ? null : object.id, 'sceneObject');
     }
   };
@@ -394,7 +394,7 @@ export function SceneObjectMesh({ object }: { object: WarehouseSceneObject }) {
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);
-        document.body.style.cursor = selectedTool === 'delete' ? 'not-allowed' : selectedTool === 'move' ? 'move' : 'pointer';
+        document.body.style.cursor = selectedTool === 'delete' ? 'not-allowed' : selectedTool === 'move' ? 'move' : selectedTool === 'rotate' ? 'grab' : 'pointer';
       }}
       onPointerOut={() => {
         setHovered(false);

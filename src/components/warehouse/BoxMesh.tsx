@@ -93,6 +93,7 @@ export const BoxMesh = ({ box, shelf, pallets }: BoxMeshProps) => {
     <group
       ref={meshRef}
       position={[px, py, pz]}
+      rotation={[0, box.rotation ?? 0, 0]}
       onClick={handleClick}
       onPointerOver={(e) => {
         e.stopPropagation();
@@ -173,7 +174,7 @@ export const BoxMesh = ({ box, shelf, pallets }: BoxMeshProps) => {
             const dz = (row - 0.5) * itemD;
             const isItemSelected = focusedItemId === item.id;
             return (
-              <group key={item.id} position={[dx, box.sizeH / 3, dz]}>
+              <group key={item.id} position={[dx, box.sizeH / 3, dz]} rotation={[0, item.rotation ?? 0, 0]}>
                 {isItemSelected && (
                   <mesh>
                     <boxGeometry args={[
