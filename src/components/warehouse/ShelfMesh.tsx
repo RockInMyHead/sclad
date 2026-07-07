@@ -72,7 +72,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (selectedTool === 'select' || selectedTool === 'move') selectShelf(shelf.id);
+    if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectShelf(shelf.id);
     else if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id);
   };
 
@@ -80,7 +80,11 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
     e.stopPropagation();
     if (selectedTool === 'delete' && canEditWarehouse) { removeShelf(shelf.id); return; }
     if (!canEditWarehouse) {
-      if (selectedTool === 'select' || selectedTool === 'move') selectShelf(shelf.id);
+      if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectShelf(shelf.id);
+      return;
+    }
+    if (selectedTool === 'rotate') {
+      selectShelf(shelf.id);
       return;
     }
     if (selectedTool === 'move') {
@@ -107,12 +111,12 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
     e.stopPropagation();
     if (selectedTool === 'item' && canEditWarehouse) openAddItemDialog(palletId);
     else if (selectedTool === 'delete' && canEditWarehouse) removePallet(palletId);
-    else if (selectedTool === 'select' || selectedTool === 'move') selectItem(palletId, 'pallet');
+    else if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectItem(palletId, 'pallet');
   };
 
   const handleItemClick = (id: string) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (selectedTool === 'select' || selectedTool === 'move') selectItem(id);
+    if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectItem(id);
     else if (selectedTool === 'delete' && canEditWarehouse) removeItem(id);
     else if (selectedTool === 'item' && canEditWarehouse) {
       const found = items.find((i) => i.id === id);
@@ -181,7 +185,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
           key={`post-${i}`}
           position={[x, totalHeight / 2, z]}
           castShadow
-          onClick={(e) => { e.stopPropagation(); if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id); else if (selectedTool === 'select' || selectedTool === 'move') selectShelf(shelf.id); }}
+          onClick={(e) => { e.stopPropagation(); if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id); else if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectShelf(shelf.id); }}
         >
           <boxGeometry args={[POST_SIZE, totalHeight, POST_SIZE]} />
           <meshStandardMaterial color={selectedTool === 'delete' ? '#ef4444' : postColor} metalness={0.12} roughness={0.42} />
@@ -253,7 +257,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
               }
 
               return (
-                <group key={pallet.id} position={[px, py, 0]}>
+                <group key={pallet.id} position={[px, py, 0]} rotation={[0, pallet.rotation ?? 0, 0]}>
                   <mesh castShadow receiveShadow onClick={handlePalletClick(pallet.id)}>
                     <boxGeometry args={[palletSize.sizeW, palletSize.sizeH, palletSize.sizeD]} />
                     <meshStandardMaterial
@@ -303,7 +307,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
                       const renderH = Math.max(MIN_ITEM_DIM_M, item.sizeH - ITEM_RENDER_GAP);
                       const renderD = Math.max(MIN_ITEM_DIM_M, item.sizeD - ITEM_RENDER_GAP);
                       return (
-                        <group key={item.id} position={[x, yCenter, z]}>
+                        <group key={item.id} position={[x, yCenter, z]} rotation={[0, item.rotation ?? 0, 0]}>
                           {isItemSelected && (
                             <mesh>
                               <boxGeometry args={[renderW + 0.05, renderH + 0.05, renderD + 0.05]} />
@@ -357,7 +361,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
                       const renderH = Math.max(MIN_ITEM_DIM_M, item.sizeH - ITEM_RENDER_GAP);
                       const renderD = Math.max(MIN_ITEM_DIM_M, item.sizeD - ITEM_RENDER_GAP);
                       return (
-                        <group key={item.id} position={[x, baseY + item.sizeH / 2, z]}>
+                        <group key={item.id} position={[x, baseY + item.sizeH / 2, z]} rotation={[0, item.rotation ?? 0, 0]}>
                           {isItemSelected && (
                             <mesh>
                               <boxGeometry args={[renderW + 0.05, renderH + 0.05, renderD + 0.05]} />
