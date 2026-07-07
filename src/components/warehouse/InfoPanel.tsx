@@ -81,6 +81,7 @@ export const InfoPanel = () => {
   const pallets = useWarehouseStore((s) => s.pallets);
   const boxes = useWarehouseStore((s) => s.boxes);
   const items = useWarehouseStore((s) => s.items);
+  const sceneObjects = useWarehouseStore((s) => s.sceneObjects);
   const selectedShelfId = useWarehouseStore((s) => s.selectedShelfId);
   const selectedItemId = useWarehouseStore((s) => s.selectedItemId);
   const selectedObjectType = useWarehouseStore((s) => s.selectedObjectType);
@@ -93,6 +94,7 @@ export const InfoPanel = () => {
   const removeBox = useWarehouseStore((s) => s.removeBox);
   const removeItem = useWarehouseStore((s) => s.removeItem);
   const rotateShelf = useWarehouseStore((s) => s.rotateShelf);
+  const rotateObject = useWarehouseStore((s) => s.rotateObject);
   const quickFillPallet = useWarehouseStore((s) => s.quickFillPallet);
   const setShelfBeamTiers = useWarehouseStore((s) => s.setShelfBeamTiers);
   const setShelfLevelHeight = useWarehouseStore((s) => s.setShelfLevelHeight);
@@ -131,6 +133,12 @@ export const InfoPanel = () => {
   const selectedPallet = selectedObjectType === 'pallet' ? pallets.find((p) => p.id === selectedItemId) : null;
   const selectedPalletShelf = selectedPallet ? shelves.find((s) => s.id === selectedPallet.shelfId) : null;
   const selectedBox = selectedObjectType === 'box' ? boxes.find((b) => b.id === selectedItemId) : null;
+  const selectedItem = selectedObjectType === 'item' ? items.find((item) => item.id === selectedItemId) : null;
+  const selectedSceneObject = selectedObjectType === 'sceneObject' ? sceneObjects.find((object) => object.id === selectedItemId) : null;
+  const selectedRotatable =
+    selectedObjectType && selectedItemId && selectedObjectType !== 'zone'
+      ? { id: selectedItemId, type: selectedObjectType, name: selectedItem?.name || selectedPallet?.name || selectedBox?.name || selectedSceneObject?.name || 'Объект' }
+      : null;
   const selectedPallets = selectedShelf
     ? pallets.filter((p) => p.shelfId === selectedShelf.id).sort((a, b) => a.shelfLevel - b.shelfLevel || a.position - b.position)
     : [];
@@ -161,6 +169,24 @@ export const InfoPanel = () => {
 
   const content = (
     <div className="space-y-3">
+      {canEditWarehouse && selectedRotatable && (
+        <div className="rounded-2xl border border-slate-200 bg-white/90 p-3 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-md">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Выбран объект</p>
+              <p className="truncate text-xs font-black text-slate-950">{selectedRotatable.name}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => rotateObject(selectedRotatable.id, selectedRotatable.type)}
+              className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1 rounded-full bg-slate-950 px-3 py-2 text-xs font-bold text-white"
+              title="Повернуть на 90°"
+            >
+              <RotateCw className="h-3 w-3" /> Повернуть
+            </button>
+          </div>
+        </div>
+      )}
       {selectedPallet && selectedPalletShelf && (
         <div className="rounded-2xl border border-white/70 bg-white/90 p-3 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-md sm:p-4">
           <div className="mb-3 flex items-start justify-between gap-3">

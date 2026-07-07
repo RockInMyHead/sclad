@@ -11,6 +11,7 @@ import { NavigationRoute } from './NavigationRoute';
 import { VirtualWorkers } from './VirtualWorkers';
 import { WarehouseCameraRig } from './WarehouseCameraRig';
 import { SceneObjectMesh } from './SceneObjectMesh';
+import { RotationGizmo } from './RotationGizmo';
 import { useWarehouseStore } from '@/store/warehouseStore';
 import { Suspense, useEffect } from 'react';
 import { EW_SCENE } from '@/lib/editorialWarehouse';
@@ -26,13 +27,24 @@ export const WarehouseScene = () => {
   const activeRoomId = useWarehouseStore((s) => s.activeRoomId);
   const activeFloorIndex = useWarehouseStore((s) => s.activeFloorIndex);
   const undoLastChange = useWarehouseStore((s) => s.undoLastChange);
+  const setTool = useWarehouseStore((s) => s.setTool);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.key.toLowerCase() !== 'z') return;
+      const isUndoShortcut = (event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'z';
+      const isRotateShortcut = !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'r';
       const target = event.target;
       const element = target instanceof HTMLElement ? target : null;
       const tagName = element?.tagName.toLowerCase();
       if (element?.isContentEditable || tagName === 'input' || tagName === 'textarea' || tagName === 'select') return;
+
+      if (isRotateShortcut) {
+        event.preventDefault();
+        setTool('rotate');
+        toast.info('Режим вращения: выберите объект');
+        return;
+      }
+
+      if (!isUndoShortcut) return;
 
       event.preventDefault();
       if (undoLastChange()) {
@@ -44,7 +56,7 @@ export const WarehouseScene = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undoLastChange]);
+  }, [setTool, undoLastChange]);
 
   const inActiveScope = (object: { roomId?: string; floorIndex?: number }) =>
     (object.roomId ?? activeRoomId) === activeRoomId && (object.floorIndex ?? 0) === activeFloorIndex;
@@ -164,6 +176,8 @@ export const WarehouseScene = () => {
           .map((object) => (
             <SceneObjectMesh key={object.id} object={object} />
           ))}
+
+        <RotationGizmo />
 
         <VirtualWorkers />
 

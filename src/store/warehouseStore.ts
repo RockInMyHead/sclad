@@ -69,6 +69,7 @@ export interface Pallet {
   sizeW?: number;
   sizeD?: number;
   sizeH?: number;
+  rotation?: number;
 }
 
 export interface Box {
@@ -85,6 +86,7 @@ export interface Box {
   sizeH: number;
   color: string;
   condition?: 'normal' | 'damaged';
+  rotation?: number;
   /** Если коробка стоит на палете */
   parentPalletId: string | null;
 }
@@ -115,6 +117,7 @@ export interface WarehouseItem {
   floorZoneId?: string | null;
   layer: number;
   position: number;
+  rotation?: number;
   quantity?: number;
   createdAt?: string;
 }
@@ -279,7 +282,7 @@ export interface WarehouseSnapshot {
   gpsHome?: [number, number] | null;
 }
 
-type Tool = 'select' | 'move' | 'shelf' | 'pallet' | 'box' | 'item' | 'coil' | 'delete' | 'zone' | 'sceneObject';
+type Tool = 'select' | 'move' | 'rotate' | 'shelf' | 'pallet' | 'box' | 'item' | 'coil' | 'delete' | 'zone' | 'sceneObject';
 
 /** Обзор: фиксированный ракурс на весь склад. Свободный: OrbitControls (вращение, зум). */
 export type CameraViewMode = 'overview' | 'free';
@@ -295,6 +298,8 @@ interface WarehouseState {
   /** Режим камеры 3D: обзор целиком или свободная навигация */
   cameraViewMode: CameraViewMode;
   setCameraViewMode: (mode: CameraViewMode) => void;
+  objectRotationDragging: boolean;
+  setObjectRotationDragging: (dragging: boolean) => void;
   selectedShelfId: string | null;
   selectedItemId: string | null;
   selectedObjectType: WarehouseObjectType | null;
@@ -378,6 +383,8 @@ interface WarehouseState {
   selectItem: (id: string | null, type?: WarehouseObjectType) => void;
   highlightItem: (id: string | null, type?: WarehouseObjectType) => void;
   rotateShelf: (id: string) => void;
+  rotateObject: (id: string, type: Exclude<WarehouseObjectType, 'zone'>) => void;
+  setObjectRotation: (id: string, type: Exclude<WarehouseObjectType, 'zone'>, rotation: number, saveUndo?: boolean) => void;
   /** Режим: следующий клик по полу задаёт позицию «где я» для маршрута */
   userLocationPickMode: boolean;
   setUserLocationPickMode: (v: boolean) => void;
@@ -965,6 +972,8 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   selectedTool: 'shelf',
   cameraViewMode: 'overview',
   setCameraViewMode: (mode) => set({ cameraViewMode: mode }),
+  objectRotationDragging: false,
+  setObjectRotationDragging: (dragging) => set({ objectRotationDragging: dragging }),
   selectedShelfId: null,
   selectedItemId: null,
   selectedObjectType: null,
@@ -1367,6 +1376,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             sizeW: getShelfPalletSlotWidth(shelf),
             sizeD: Math.min(PALLET_DEPTH_M, shelf.depth * 0.94),
             sizeH: PALLET_H,
+            rotation: 0,
           },
         ],
       };
@@ -1401,6 +1411,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             sizeW: PALLET_SLOT_X,
             sizeD: PALLET_DEPTH_M,
             sizeH: PALLET_H,
+            rotation: 0,
           },
         ],
         selectedItemId: id,
@@ -1468,6 +1479,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             sizeH: 0.4,
             color: '#d97706',
             condition: 'normal',
+            rotation: 0,
             parentPalletId: parentPalletId || null,
           }
         ]
@@ -1501,6 +1513,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             sizeH: 0.4,
             color: '#d97706',
             condition: 'normal',
+            rotation: 0,
             parentPalletId: null,
           },
         ],
@@ -1562,6 +1575,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           sizeD: dims.sizeD,
           sizeH: dims.sizeH,
           weightKg: 0,
+          rotation: 0,
           quantity: 1,
           createdAt: new Date().toISOString(),
           palletId: null,
@@ -1637,6 +1651,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             sizeD: dims.sizeD,
             sizeH: dims.sizeH,
             weightKg: 0,
+            rotation: 0,
             quantity: 1,
             createdAt: new Date().toISOString(),
             palletId: null,
@@ -1780,6 +1795,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             sizeD: dims.sizeD,
             sizeH: dims.sizeH,
             weightKg: 0,
+            rotation: 0,
             quantity: 1,
             createdAt: new Date().toISOString(),
             palletId: isBox || shelfTarget ? null : targetId,
@@ -1859,6 +1875,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           sizeD: dims.sizeD,
           sizeH: dims.sizeH,
           weightKg: 0,
+          rotation: 0,
           boxId: null,
           quantity: 1,
           createdAt: new Date().toISOString(),
@@ -2775,7 +2792,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     set((state) => ({
       selectedItemId: id,
       selectedObjectType: id ? type : null,
-      itemInfoOpen: state.selectedTool === 'move' || type === 'sceneObject' ? false : Boolean(id),
+      itemInfoOpen: state.selectedTool === 'move' || state.selectedTool === 'rotate' || type === 'sceneObject' ? false : Boolean(id),
       highlightedItemId: id,
       highlightedObjectType: id ? type : null,
     })),
@@ -2832,9 +2849,102 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     }),
 
   rotateShelf: (id) =>
-    set((state) => ({
-      shelves: state.shelves.map((s) => (s.id === id ? { ...s, rotation: s.rotation + Math.PI / 2 } : s)),
-    })),
+    set((state) => {
+      if (!state.shelves.some((s) => s.id === id)) return state;
+      pushWarehouseUndoSnapshot(state);
+      return {
+        shelves: state.shelves.map((s) => (s.id === id ? { ...s, rotation: s.rotation + Math.PI / 2 } : s)),
+      };
+    }),
+
+  rotateObject: (id, type) =>
+    set((state) => {
+      const nextRotation = (rotation?: number) => (Number(rotation) || 0) + Math.PI / 2;
+      if (type === 'shelf') {
+        if (!state.shelves.some((s) => s.id === id)) return state;
+        pushWarehouseUndoSnapshot(state);
+        return {
+          shelves: state.shelves.map((s) => (s.id === id ? { ...s, rotation: nextRotation(s.rotation) } : s)),
+        };
+      }
+      if (type === 'pallet') {
+        if (!state.pallets.some((p) => p.id === id)) return state;
+        pushWarehouseUndoSnapshot(state);
+        return {
+          pallets: state.pallets.map((p) => (p.id === id ? { ...p, rotation: nextRotation(p.rotation) } : p)),
+        };
+      }
+      if (type === 'box') {
+        if (!state.boxes.some((b) => b.id === id)) return state;
+        pushWarehouseUndoSnapshot(state);
+        return {
+          boxes: state.boxes.map((b) => (b.id === id ? { ...b, rotation: nextRotation(b.rotation) } : b)),
+        };
+      }
+      if (type === 'item') {
+        if (!state.items.some((i) => i.id === id)) return state;
+        pushWarehouseUndoSnapshot(state);
+        return {
+          items: state.items.map((i) => (i.id === id ? { ...i, rotation: nextRotation(i.rotation) } : i)),
+        };
+      }
+      if (type === 'sceneObject') {
+        if (!state.sceneObjects.some((object) => object.id === id)) return state;
+        pushWarehouseUndoSnapshot(state);
+        return {
+          sceneObjects: state.sceneObjects.map((object) =>
+            object.id === id ? { ...object, rotation: nextRotation(object.rotation) } : object,
+          ),
+        };
+      }
+      return state;
+    }),
+
+  setObjectRotation: (id, type, rotation, saveUndo = false) =>
+    set((state) => {
+      const nextRotation = Number.isFinite(rotation) ? rotation : 0;
+      const maybePushUndo = () => {
+        if (saveUndo) pushWarehouseUndoSnapshot(state);
+      };
+      if (type === 'shelf') {
+        if (!state.shelves.some((s) => s.id === id)) return state;
+        maybePushUndo();
+        return {
+          shelves: state.shelves.map((s) => (s.id === id ? { ...s, rotation: nextRotation } : s)),
+        };
+      }
+      if (type === 'pallet') {
+        if (!state.pallets.some((p) => p.id === id)) return state;
+        maybePushUndo();
+        return {
+          pallets: state.pallets.map((p) => (p.id === id ? { ...p, rotation: nextRotation } : p)),
+        };
+      }
+      if (type === 'box') {
+        if (!state.boxes.some((b) => b.id === id)) return state;
+        maybePushUndo();
+        return {
+          boxes: state.boxes.map((b) => (b.id === id ? { ...b, rotation: nextRotation } : b)),
+        };
+      }
+      if (type === 'item') {
+        if (!state.items.some((i) => i.id === id)) return state;
+        maybePushUndo();
+        return {
+          items: state.items.map((i) => (i.id === id ? { ...i, rotation: nextRotation } : i)),
+        };
+      }
+      if (type === 'sceneObject') {
+        if (!state.sceneObjects.some((object) => object.id === id)) return state;
+        maybePushUndo();
+        return {
+          sceneObjects: state.sceneObjects.map((object) =>
+            object.id === id ? { ...object, rotation: nextRotation } : object,
+          ),
+        };
+      }
+      return state;
+    }),
 
   applyServerSnapshot: (snap) => {
     undoStack.length = 0;
@@ -2890,6 +3000,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
               rackType,
               levelLoadLimitsKg: Array.isArray(s.levelLoadLimitsKg) ? s.levelLoadLimitsKg : undefined,
             }),
+            rotation: Number(s.rotation) || 0,
             width: clamp(Number(s.width) || BEAM_LENGTH_M, MIN_SHELF_LENGTH_M, MAX_SHELF_LENGTH_M),
             depth: clamp(Number(s.depth) || PALLET_DEPTH_M, MIN_SHELF_DEPTH_M, MAX_SHELF_DEPTH_M),
           };
@@ -2907,6 +3018,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           sizeW: Number(p.sizeW) || PALLET_SLOT_X,
           sizeD: Number(p.sizeD) || PALLET_DEPTH_M,
           sizeH: Number(p.sizeH) || PALLET_H,
+          rotation: Number(p.rotation) || 0,
         }))
       : [];
     const rawBoxes: Box[] = Array.isArray(snap.boxes)
@@ -2917,6 +3029,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           floorIndex: Math.max(0, Math.floor(Number(b.floorIndex ?? (b.shelfId ? normalizedShelves.find((s) => s.id === b.shelfId)?.floorIndex : 0)) || 0)),
           groundPosition: Array.isArray(b.groundPosition) ? b.groundPosition : null,
           condition: b.condition === 'damaged' ? 'damaged' : 'normal',
+          rotation: Number(b.rotation) || 0,
         }))
       : [];
     const rawItems = Array.isArray(snap.items) ? snap.items : [];
@@ -2980,6 +3093,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
                 ? boxesById.get(i.boxId)?.groundPosition ?? null
                 : null,
           floorZoneId: typeof i.floorZoneId === 'string' ? i.floorZoneId : null,
+          rotation: Number(i.rotation) || 0,
         }))
       : [];
     const normalizedBoxes = rawBoxes.filter((b) => !technicalGroundBoxIds.has(b.id));

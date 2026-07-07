@@ -50,6 +50,7 @@ export const GroundPalletMesh = ({ pallet }: GroundPalletMeshProps) => {
     <group
       ref={ref}
       position={[x, 0.025, z]}
+      rotation={[0, pallet.rotation ?? 0, 0]}
       onClick={handleClick}
       onPointerOver={(e) => {
         e.stopPropagation();

@@ -24,11 +24,14 @@ const lastOverview = {
 /** Обзор: панорама (экранные X/Y) и зум, без вращения сцены. Обход: полные OrbitControls. */
 export function WarehouseCameraRig() {
   const viewMode = useWarehouseStore((s) => s.cameraViewMode);
+  const objectRotationDragging = useWarehouseStore((s) => s.objectRotationDragging);
+  const selectedTool = useWarehouseStore((s) => s.selectedTool);
   const { camera, gl } = useThree();
   const controls = useMemo(() => new OrbitControlsClass(camera, gl.domElement), [camera, gl.domElement]);
 
   useEffect(() => {
     controls.enableDamping = true;
+    controls.enabled = selectedTool !== 'rotate' && !objectRotationDragging;
     controls.dampingFactor = 0.08;
     controls.enablePan = true;
     controls.enableZoom = true;
@@ -45,7 +48,7 @@ export function WarehouseCameraRig() {
       ONE: viewMode === 'overview' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
       TWO: THREE.TOUCH.DOLLY_PAN,
     };
-  }, [controls, viewMode]);
+  }, [controls, objectRotationDragging, selectedTool, viewMode]);
 
   useEffect(() => {
     return () => {
