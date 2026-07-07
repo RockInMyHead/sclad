@@ -1,5 +1,5 @@
 const LOCAL_PRINTER_AGENT_HTTP = 'http://127.0.0.1:37931';
-const LOCAL_PRINTER_AGENT_HTTPS = 'https://127.0.0.1:37932';
+const LOCAL_PRINTER_AGENT_HTTPS = 'https://localhost:37932';
 export const RAW_PRINTER_IP_STORAGE_KEY = 'openfactory_raw_printer_ip';
 export const RAW_PRINTER_PORT_STORAGE_KEY = 'openfactory_raw_printer_port';
 export const LOCAL_PRINTER_NAME_STORAGE_KEY = 'openfactory_local_printer_name';
