@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Download, Loader2, MonitorDown, Printer, Usb, Wifi, XCircle } from 'lucide-react';
+import { Cable, Check, Download, Loader2, MonitorDown, Printer, Usb, Wifi, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   connectBrowserUsbPrinter,
@@ -8,6 +8,14 @@ import {
   printBrowserUsbTestLabel,
   reconnectKnownBrowserUsbPrinter,
 } from '@/lib/browserUsbPrinter';
+import {
+  connectBrowserSerialPrinter,
+  getBrowserSerialPrinterName,
+  getBrowserSerialPrinterBaud,
+  isBrowserSerialPrinterSupported,
+  printSerialTestLabel,
+  reconnectKnownSerialPort,
+} from '@/lib/browserSerialPrinter';
 import {
   connectLocalUsbPrinter,
   checkRawNetworkPrinter,
@@ -45,6 +53,7 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
   const [selectedPrinter, setSelectedPrinter] = useState(() => window.localStorage.getItem(LOCAL_PRINTER_NAME_STORAGE_KEY) || '');
   const [agentPlatform, setAgentPlatform] = useState('');
   const [browserUsbPrinter, setBrowserUsbPrinter] = useState(() => getBrowserUsbPrinterName());
+  const [serialPrinterName, setSerialPrinterName] = useState(() => getBrowserSerialPrinterName());
   const [rawPrinterIp, setRawPrinterIp] = useState(() => window.localStorage.getItem(RAW_PRINTER_IP_STORAGE_KEY) || '');
   const [rawPrinterPort, setRawPrinterPort] = useState(() => window.localStorage.getItem(RAW_PRINTER_PORT_STORAGE_KEY) || '9100');
   const [rawPrinterOk, setRawPrinterOk] = useState(false);
@@ -64,6 +73,8 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
     try {
       const directName = await reconnectKnownBrowserUsbPrinter().catch(() => null);
       if (directName) setBrowserUsbPrinter(directName);
+      const serialName = await reconnectKnownSerialPort().catch(() => null);
+      if (serialName) setSerialPrinterName(serialName);
       const data = await scanLocalPrinters();
       setBrowserBlocksLocalAgent(false);
       setPrinters(data.printers);
@@ -101,6 +112,20 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
       await printBrowserUsbTestLabel();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Не удалось подключить USB-принтер напрямую из браузера');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const connectDirectSerial = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const name = await connectBrowserSerialPrinter();
+      setSerialPrinterName(name);
+      await printSerialTestLabel();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Не удалось подключиться через Serial');
     } finally {
       setLoading(false);
     }
@@ -373,6 +398,41 @@ export const PrinterConnectModal = ({ open, onOpenChange }: PrinterConnectModalP
               {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Usb className="mr-2 h-4 w-4" />}
               {browserUsbPrinter ? 'Переподключить USB напрямую' : 'Подключить USB напрямую'}
             </Button>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Serial (COM-порт)</p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              {serialPrinterName
+                ? `Подключён: ${serialPrinterName}`
+                : isBrowserSerialPrinterSupported()
+                  ? 'Для портативных QR-принтеров без WebUSB. Принтер определяется как COM-порт (CH340/CP210x). Выберите порт в системном окне браузера.'
+                  : 'Web Serial не поддерживается в этом браузере. Используйте Chrome или Edge.'}
+              {serialPrinterName ? ` (${getBrowserSerialPrinterBaud()} бод)` : ''}
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2 min-[390px]:grid-cols-2">
+              <Button
+                type="button"
+                onClick={connectDirectSerial}
+                disabled={loading || !isBrowserSerialPrinterSupported()}
+                className="h-auto min-h-11 w-full whitespace-normal rounded-xl bg-emerald-600 px-3 py-3 text-xs font-bold leading-snug text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Cable className="mr-2 h-4 w-4" />}
+                {serialPrinterName ? 'Переподключить Serial' : 'Подключить через Serial'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const w = window.open('/diagnostic-print.html', '_blank');
+                  if (w) w.focus();
+                }}
+                className="h-auto min-h-11 w-full whitespace-normal rounded-xl border-emerald-200 bg-white px-3 py-3 text-xs font-bold leading-snug text-emerald-800 hover:bg-emerald-100"
+              >
+                <Printer className="mr-2 h-4 w-4" />
+                Расширенная диагностика
+              </Button>
+            </div>
           </div>
 
           <Button type="button" onClick={refresh} disabled={loading || browserBlocksLocalAgent} className="h-auto min-h-11 w-full whitespace-normal rounded-xl bg-slate-950 px-3 py-3 text-xs font-bold leading-snug text-white disabled:opacity-60">

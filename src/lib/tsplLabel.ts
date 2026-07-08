@@ -6,10 +6,10 @@ export type TsplLabelInput = {
 };
 
 export function buildTsplLabel(input: TsplLabelInput): string {
-  const title = escapeTsplText(input.title).slice(0, 28);
-  const subtitle = escapeTsplText(input.subtitle).slice(0, 30);
+  const title = escapeTsplText(input.title).slice(0, 24);
+  const subtitle = escapeTsplText(input.subtitle).slice(0, 26);
   const qrValue = escapeTsplText(input.qrValue).slice(0, 700);
-  const footer = escapeTsplText(input.footer).slice(0, 32);
+  const footer = escapeTsplText(input.footer).slice(0, 28);
 
   return [
     'SIZE 60 mm,30 mm',
@@ -18,11 +18,11 @@ export function buildTsplLabel(input: TsplLabelInput): string {
     'SPEED 3',
     'DIRECTION 1',
     'CLS',
-    'BOX 12,12,468,228,2',
-    `TEXT 28,32,"3",0,1,1,"${title}"`,
-    `TEXT 28,78,"2",0,1,1,"${subtitle}"`,
-    `QRCODE 316,34,L,4,A,0,"${qrValue}"`,
-    `TEXT 28,186,"1",0,1,1,"${footer}"`,
+    'BOX 6,6,474,234,2',
+    `TEXT 10,16,"3",0,1,1,"${title}"`,
+    `TEXT 10,54,"2",0,1,1,"${subtitle}"`,
+    `QRCODE 316,14,M,3,A,0,"${qrValue}"`,
+    `TEXT 10,190,"1",0,1,1,"${footer}"`,
     'PRINT 1',
     '',
   ].join('\r\n');

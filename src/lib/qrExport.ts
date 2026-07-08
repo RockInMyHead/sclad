@@ -5,7 +5,8 @@ import {
   type PrintObjectData,
   type PrintTemplate,
 } from '@/lib/printTemplates';
-import { isBrowserUsbPrinterSupported, printBrowserUsbQrLabel } from '@/lib/browserUsbPrinter';
+import { isBrowserUsbPrinterSupported, printBrowserUsbQrLabel, getBrowserUsbPrinterName } from '@/lib/browserUsbPrinter';
+import { isBrowserSerialPrinterSupported, printSerialQrLabel, getBrowserSerialPrinterName } from '@/lib/browserSerialPrinter';
 import {
   LOCAL_PRINTER_NAME_STORAGE_KEY,
   RAW_PRINTER_IP_STORAGE_KEY,
@@ -127,6 +128,18 @@ export async function printQrSvgDirect(
   }
 
   try {
+    // 1. Уже подключённые устройства — без диалогов
+    if (getBrowserSerialPrinterName()) {
+      const serialPrinted = await printSerialQrLabel(title, value);
+      if (serialPrinted) return true;
+    }
+
+    if (getBrowserUsbPrinterName()) {
+      const browserUsbPrinted = await printBrowserUsbQrLabel(title, value);
+      if (browserUsbPrinted) return true;
+    }
+
+    // 2. Тихие fallback'и (без диалогов выбора устройства)
     const rawPrinted = await tryRawNetworkQrPrint(title, value);
     if (rawPrinted) return true;
 
@@ -136,6 +149,13 @@ export async function printQrSvgDirect(
     const localPrinted = await tryLocalQrPrintAgent(title, value, imageData);
     if (localPrinted) return true;
 
+    // 3. С диалогом — Serial первым (портативные принтеры)
+    if (isBrowserSerialPrinterSupported()) {
+      const serialPrinted = await printSerialQrLabel(title, value);
+      if (serialPrinted) return true;
+    }
+
+    // 4. С диалогом — WebUSB (редко работает у портативных)
     if (isBrowserUsbPrinterSupported()) {
       const browserUsbPrinted = await printBrowserUsbQrLabel(title, value);
       if (browserUsbPrinted) return true;
