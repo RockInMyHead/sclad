@@ -137,7 +137,6 @@
       const esc = s => String(s||'').replace(/"/g, "'").replace(/[\r\n\t]+/g,' ').trim();
       w = w || '60'; h = h || '30';
       const wDot = Math.round(parseFloat(w) * 7.8);
-      const wDot = Math.round(parseFloat(w) * 7.8);
       const hDot = Math.round(parseFloat(h) * 7.8);
       const boxEndX = Math.max(20, wDot - 12);
       const boxEndY = Math.max(20, hDot - 12);
@@ -150,9 +149,9 @@
         'DIRECTION 1',
         'CLS',
         `BOX 6,6,${boxEndX},${boxEndY},2`,
-        `TEXT 10,16,"3",0,1,1,"${esc(title)}"`,
-        `TEXT 10,54,"2",0,1,1,"QR"`,
-        `QRCODE 316,14,M,3,A,0,"${esc(qr)}"`,
+        `TEXT 10,60,"3",0,1,1,"${esc(title)}"`,
+        `TEXT 10,100,"2",0,1,1,"QR"`,
+        `QRCODE 316,16,M,2,A,0,"${esc(qr)}"`,
         `TEXT 10,${textY},"1",0,1,1,"60x30mm"`,
         'PRINT 1',
         ''
