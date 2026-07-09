@@ -107,6 +107,13 @@ const Login = () => {
   }, [hydrate, ready]);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('./Index');
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     if (ready && user) {
       navigate(from, { replace: true });
     }
