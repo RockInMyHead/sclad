@@ -58,6 +58,17 @@ const KIND_LABELS: Record<PrintTemplateElementKind, string> = {
   rect: 'Рамка',
 };
 
+const constructorButtonClass =
+  'rounded-xl border-slate-300 bg-white text-xs text-slate-950 hover:bg-slate-100 hover:text-slate-950';
+const constructorPrimaryButtonClass =
+  'rounded-xl bg-slate-950 text-xs font-bold text-white hover:bg-slate-800 hover:text-white';
+const constructorDangerButtonClass =
+  'rounded-xl border-rose-200 bg-rose-50 text-xs font-bold text-rose-700 hover:bg-rose-100 hover:text-rose-800';
+const constructorInputClass =
+  'rounded-xl border-slate-300 bg-white text-slate-950 placeholder:text-slate-400 focus-visible:ring-sky-500';
+const constructorSelectClass =
+  'rounded-xl border-slate-300 bg-white text-slate-950 hover:bg-slate-100 hover:text-slate-950 focus:ring-sky-500';
+
 export default function PrintConstructor() {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<PrintTemplate[]>(() => loadPrintTemplates());
@@ -168,7 +179,7 @@ export default function PrintConstructor() {
       <header className="sticky top-0 z-20 border-b border-white/70 bg-white/90 px-3 py-3 backdrop-blur-md sm:px-5">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
-            <Button type="button" variant="outline" size="icon" className="rounded-xl" onClick={() => navigate('/app')}>
+            <Button type="button" variant="outline" size="icon" className={constructorButtonClass} onClick={() => navigate('/app')}>
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div className="min-w-0">
@@ -176,7 +187,7 @@ export default function PrintConstructor() {
               <p className="truncate text-[11px] text-slate-500">Шаблоны хранятся у пользователя, база данных не изменяется</p>
             </div>
           </div>
-          <Button type="button" className="rounded-xl bg-slate-950 text-xs font-bold text-white" onClick={saveAndUse}>
+          <Button type="button" className={constructorPrimaryButtonClass} onClick={saveAndUse}>
             <Save className="mr-2 h-4 w-4" />
             Использовать
           </Button>
@@ -187,7 +198,7 @@ export default function PrintConstructor() {
         <section className="flex flex-col gap-3">
           <PanelTitle icon={FileText} title="Шаблоны" />
           <Select value={activeTemplate.id} onValueChange={(value) => { setActiveId(value); setSelectedElementId(null); }}>
-            <SelectTrigger className="rounded-xl bg-white">
+            <SelectTrigger className={constructorSelectClass}>
               <SelectValue placeholder="Выберите шаблон" />
             </SelectTrigger>
             <SelectContent>
@@ -198,11 +209,11 @@ export default function PrintConstructor() {
           </Select>
 
           <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" className="rounded-xl bg-white text-xs" onClick={createTemplate}>
+            <Button type="button" variant="outline" className={constructorButtonClass} onClick={createTemplate}>
               <Plus className="mr-2 h-4 w-4" />
               Новый
             </Button>
-            <Button type="button" variant="outline" className="rounded-xl bg-white text-xs" onClick={duplicateTemplate}>
+            <Button type="button" variant="outline" className={constructorButtonClass} onClick={duplicateTemplate}>
               <Copy className="mr-2 h-4 w-4" />
               Копия
             </Button>
@@ -211,14 +222,14 @@ export default function PrintConstructor() {
           <div className="rounded-2xl border border-white/70 bg-white/90 p-3 shadow-sm">
             <div className="flex flex-col gap-3">
               <LabeledInput label="Название">
-                <Input value={activeTemplate.name} onChange={(e) => updateActiveTemplate({ name: e.target.value })} className="rounded-xl" />
+                <Input value={activeTemplate.name} onChange={(e) => updateActiveTemplate({ name: e.target.value })} className={constructorInputClass} />
               </LabeledInput>
               <div className="grid grid-cols-2 gap-2">
                 <LabeledInput label="Ширина, мм">
-                  <Input type="number" min={20} max={210} value={activeTemplate.paperWidthMm} onChange={(e) => updateActiveTemplate({ paperWidthMm: clamp(Number(e.target.value) || 60, 20, 210) })} className="rounded-xl" />
+                  <Input type="number" min={20} max={210} value={activeTemplate.paperWidthMm} onChange={(e) => updateActiveTemplate({ paperWidthMm: clamp(Number(e.target.value) || 60, 20, 210) })} className={constructorInputClass} />
                 </LabeledInput>
                 <LabeledInput label="Высота, мм">
-                  <Input type="number" min={15} max={297} value={activeTemplate.paperHeightMm} onChange={(e) => updateActiveTemplate({ paperHeightMm: clamp(Number(e.target.value) || 30, 15, 297) })} className="rounded-xl" />
+                  <Input type="number" min={15} max={297} value={activeTemplate.paperHeightMm} onChange={(e) => updateActiveTemplate({ paperHeightMm: clamp(Number(e.target.value) || 30, 15, 297) })} className={constructorInputClass} />
                 </LabeledInput>
               </div>
             </div>
@@ -226,15 +237,15 @@ export default function PrintConstructor() {
 
           <PanelTitle icon={Plus} title="Добавить" />
           <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" className="rounded-xl bg-white text-xs" onClick={() => addElement('qr')}>
+            <Button type="button" variant="outline" className={constructorButtonClass} onClick={() => addElement('qr')}>
               <QrCode className="mr-2 h-4 w-4" />
               QR
             </Button>
-            <Button type="button" variant="outline" className="rounded-xl bg-white text-xs" onClick={() => addElement('text')}>
+            <Button type="button" variant="outline" className={constructorButtonClass} onClick={() => addElement('text')}>
               <Type className="mr-2 h-4 w-4" />
               Текст
             </Button>
-            <Button type="button" variant="outline" className="rounded-xl bg-white text-xs" onClick={() => addElement('rect')}>
+            <Button type="button" variant="outline" className={constructorButtonClass} onClick={() => addElement('rect')}>
               <Square className="mr-2 h-4 w-4" />
               Рамка
             </Button>
@@ -248,7 +259,7 @@ export default function PrintConstructor() {
                   key={field.key}
                   type="button"
                   onClick={() => addElement('field', field.key)}
-                  className="flex min-h-9 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  className="flex min-h-9 items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-950"
                 >
                   <span>{field.label}</span>
                   <Plus className="h-3.5 w-3.5" />
@@ -314,7 +325,7 @@ export default function PrintConstructor() {
                   type="button"
                   variant="outline"
                   size="icon"
-                  className="rounded-xl border-rose-200 bg-rose-50 text-rose-700"
+                  className="rounded-xl border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:text-rose-800"
                   onClick={() => {
                     updateActiveTemplate({ elements: activeTemplate.elements.filter((element) => element.id !== selectedElement.id) });
                     setSelectedElementId(null);
@@ -328,7 +339,7 @@ export default function PrintConstructor() {
                 {selectedElement.kind === 'field' && (
                   <LabeledInput label="Данные объекта">
                     <Select value={selectedElement.fieldKey || 'name'} onValueChange={(value) => updateElement(selectedElement.id, { fieldKey: value as PrintTemplateFieldKey })}>
-                      <SelectTrigger className="rounded-xl">
+                      <SelectTrigger className={constructorSelectClass}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -341,7 +352,7 @@ export default function PrintConstructor() {
                 )}
                 {selectedElement.kind === 'text' && (
                   <LabeledInput label="Текст">
-                    <Input value={selectedElement.text || ''} onChange={(e) => updateElement(selectedElement.id, { text: e.target.value })} className="rounded-xl" />
+                    <Input value={selectedElement.text || ''} onChange={(e) => updateElement(selectedElement.id, { text: e.target.value })} className={constructorInputClass} />
                   </LabeledInput>
                 )}
                 <div className="grid grid-cols-2 gap-2">
@@ -355,7 +366,7 @@ export default function PrintConstructor() {
                     <NumberControl label="Размер текста, мм" value={selectedElement.fontSize} onChange={(value) => updateElement(selectedElement.id, { fontSize: clamp(value, 1.8, 20) })} />
                     <LabeledInput label="Выравнивание">
                       <Select value={selectedElement.align} onValueChange={(value) => updateElement(selectedElement.id, { align: value as PrintTemplateElement['align'] })}>
-                        <SelectTrigger className="rounded-xl"><SelectValue /></SelectTrigger>
+                        <SelectTrigger className={constructorSelectClass}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value="left">Слева</SelectItem>
                           <SelectItem value="center">По центру</SelectItem>
@@ -373,7 +384,7 @@ export default function PrintConstructor() {
             </div>
           )}
 
-          <Button type="button" variant="outline" className="rounded-xl border-rose-200 bg-rose-50 text-xs font-bold text-rose-700" onClick={removeTemplate}>
+          <Button type="button" variant="outline" className={constructorDangerButtonClass} onClick={removeTemplate}>
             <Trash2 className="mr-2 h-4 w-4" />
             Удалить шаблон
           </Button>
@@ -409,7 +420,7 @@ function NumberControl({ label, value, onChange }: { label: string; value: numbe
         step={0.5}
         value={Math.round(value * 10) / 10}
         onChange={(e) => onChange(Number(e.target.value) || 0)}
-        className="rounded-xl"
+        className={constructorInputClass}
       />
     </LabeledInput>
   );
