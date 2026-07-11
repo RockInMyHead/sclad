@@ -17,12 +17,26 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Package, QrCode, Copy, Check, Download, Printer, Plus, ChevronsUp } from 'lucide-react';
 import { toast } from 'sonner';
 import QRCode from 'react-qr-code';
 import { copyText } from '@/lib/clipboard';
-import { downloadQrSvg, printQrSvg, printQrSvgDirect } from '@/lib/qrExport';
+import { downloadQrSvg, printQrSvgDirect, printQrTemplateFallback } from '@/lib/qrExport';
 import { useAuthStore } from '@/store/authStore';
+import {
+  getSelectedPrintTemplateId,
+  loadPrintTemplates,
+  setSelectedPrintTemplateId,
+  type PrintObjectData,
+  type PrintTemplate,
+} from '@/lib/printTemplates';
 
 export const AddItemQrDialog = () => {
   const palletId = useWarehouseStore((s) => s.addItemTargetPalletId);
@@ -43,6 +57,8 @@ export const AddItemQrDialog = () => {
   const [draftInputMode, setDraftInputMode] = useState<'oneC' | 'name'>('oneC');
   const [createdItemId, setCreatedItemId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [printTemplates, setPrintTemplates] = useState<PrintTemplate[]>(() => loadPrintTemplates());
+  const [selectedPrintTemplateId, setSelectedPrintTemplateIdState] = useState(() => getSelectedPrintTemplateId());
   const qrContainerRef = useRef<HTMLDivElement | null>(null);
 
   const open = palletId !== null;
@@ -67,6 +83,8 @@ export const AddItemQrDialog = () => {
       return;
     }
     if (open) {
+      const templates = loadPrintTemplates();
+      const stored = getSelectedPrintTemplateId();
       setDraftName('');
       setDraftDescription('');
       setDraftWeightKg(0);
@@ -74,6 +92,8 @@ export const AddItemQrDialog = () => {
       setDraftInputMode('oneC');
       setCreatedItemId(null);
       setCopied(false);
+      setPrintTemplates(templates);
+      setSelectedPrintTemplateIdState(templates.some((template) => template.id === stored) ? stored : templates[0]?.id || '');
     }
   }, [convertTechnicalGroundBoxToItem, isTechnicalGroundBox, open, palletId]);
 
@@ -105,6 +125,41 @@ export const AddItemQrDialog = () => {
   const palletLayerCount = useMemo(() => new Set(palletItems.map((i) => i.layer)).size, [palletItems]);
   const palletCapacity = MAX_ITEMS_PER_LAYER * MAX_LAYERS_PER_PALLET;
   const remainingSlots = Math.max(0, palletCapacity - palletItemCount);
+  const selectedPrintTemplate = useMemo(
+    () => printTemplates.find((template) => template.id === selectedPrintTemplateId) || printTemplates[0],
+    [printTemplates, selectedPrintTemplateId],
+  );
+
+  const printLocation = useMemo(() => {
+    if (targetIsBox && box) return `Коробка ${box.name}`;
+    if (targetIsShelf && shelfTarget && shelf) {
+      return `${shelf.name}, ярус ${shelfTarget.level + 1}, слот ${shelfTarget.slot + 1}`;
+    }
+    if (pallet && shelf) return `${shelf.name}, палета ${pallet.name}`;
+    if (pallet) return `Палета ${pallet.name}`;
+    return 'Размещение не задано';
+  }, [box, pallet, shelf, shelfTarget, targetIsBox, targetIsShelf]);
+
+  const printData = useMemo<PrintObjectData>(() => {
+    const now = new Date();
+    const itemName = savedItem?.name || draftName || 'ID из 1С';
+    const item = savedItem;
+    return {
+      objectType: 'Товар',
+      objectId: item?.id || itemName,
+      name: itemName,
+      qrValue,
+      company: '',
+      location: printLocation,
+      dimensions: item
+        ? `${Math.round(item.sizeW * 1000)}x${Math.round(item.sizeD * 1000)}x${Math.round(item.sizeH * 1000)} мм`
+        : '',
+      quantity: item ? `${item.quantity ?? 1} шт.` : '',
+      weight: item && Number(item.weightKg) > 0 ? `${item.weightKg} кг` : draftWeightKg > 0 ? `${draftWeightKg} кг` : '',
+      contentsCount: '',
+      printedAt: now.toLocaleString('ru-RU'),
+    };
+  }, [draftName, draftWeightKg, printLocation, qrValue, savedItem]);
 
   const handleClose = () => {
     closeAddItemDialog();
@@ -187,8 +242,9 @@ export const AddItemQrDialog = () => {
 
   const printPayload = async () => {
     const printTitle = savedItem?.name || draftName || 'QR';
-    const ok = await printQrSvgDirect(qrContainerRef.current, printTitle, qrValue, token);
-    if (!ok) printQrSvg(qrContainerRef.current, printTitle, qrValue);
+    if (selectedPrintTemplate?.id) setSelectedPrintTemplateId(selectedPrintTemplate.id);
+    const ok = await printQrSvgDirect(qrContainerRef.current, printTitle, qrValue, token, printData, selectedPrintTemplate);
+    if (!ok) await printQrTemplateFallback(qrContainerRef.current, printTitle, qrValue, printData, selectedPrintTemplate);
   };
 
   const isDraft = !savedItem;
@@ -263,6 +319,26 @@ export const AddItemQrDialog = () => {
                 </div>
               </div>
               <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 min-[390px]:grid-cols-3 sm:grid-cols-1">
+                <div className="min-[390px]:col-span-3 sm:col-span-1">
+                  <Select
+                    value={selectedPrintTemplate?.id || ''}
+                    onValueChange={(value) => {
+                      setSelectedPrintTemplateIdState(value);
+                      setSelectedPrintTemplateId(value);
+                    }}
+                  >
+                    <SelectTrigger className="h-10 rounded-xl border-slate-200 bg-white font-['Inter'] text-[11px] font-semibold text-slate-700 shadow-sm">
+                      <SelectValue placeholder="Шаблон печати" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {printTemplates.map((template) => (
+                        <SelectItem key={template.id} value={template.id}>
+                          {template.name} · {template.paperWidthMm}x{template.paperHeightMm} мм
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <Button
                   type="button"
                   variant="outline"
