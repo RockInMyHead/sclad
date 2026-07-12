@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
   <head>
     <meta charset="utf-8" />
@@ -33,19 +33,80 @@
       p { color: #64748b; line-height: 1.55; }
       .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 22px; }
       .card {
+        position: relative; overflow: hidden;
         border: 1px solid #e2e8f0; border-radius: 20px; background: #fff; padding: 16px;
+        transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
       }
+      .card.active { border-color: #93c5fd; box-shadow: 0 16px 34px rgba(37,99,235,.12); transform: translateY(-1px); }
       .label { color: #64748b; font-size: 11px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; }
       .value { margin-top: 8px; font-weight: 900; font-size: 18px; word-break: break-word; }
+      .progress {
+        position: absolute; left: 14px; right: 14px; bottom: 10px; height: 4px;
+        overflow: hidden; border-radius: 999px; background: #e2e8f0; opacity: 0;
+        transition: opacity .18s ease;
+      }
+      .progress span {
+        display: block; width: 38%; height: 100%; border-radius: inherit;
+        background: linear-gradient(90deg, #0f172a, #0ea5e9, #22c55e);
+        transform: translateX(-120%);
+      }
+      .card.active .progress, .progress.active { opacity: 1; }
+      .card.active .progress span, .progress.active span { animation: progress-run 1.05s ease-in-out infinite; }
       select, button {
         width: 100%; min-height: 44px; border-radius: 14px; border: 1px solid #e2e8f0;
         background: #fff; color: #020617; padding: 0 12px; font-weight: 800; font-size: 14px;
+        transition: transform .14s ease, box-shadow .14s ease, background .14s ease, border-color .14s ease, opacity .14s ease;
       }
-      button { background: #020617; color: white; cursor: pointer; border-color: #020617; }
-      .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+      button { position: relative; overflow: hidden; background: #020617; color: white; cursor: pointer; border-color: #020617; }
+      button:hover { background: #111827; box-shadow: 0 12px 24px rgba(15,23,42,.18); transform: translateY(-1px); }
+      button:active, button.is-pressed { transform: translateY(1px) scale(.985); box-shadow: 0 6px 14px rgba(15,23,42,.12); }
+      button.is-busy { cursor: wait; opacity: .88; }
+      button.is-busy::after {
+        content: ""; position: absolute; inset: auto 12px 8px 12px; height: 3px;
+        border-radius: 999px; background: rgba(255,255,255,.28);
+      }
+      button.is-busy::before {
+        content: ""; position: absolute; left: 12px; bottom: 8px; height: 3px; width: 36%;
+        border-radius: 999px; background: #fff; animation: button-run .9s ease-in-out infinite;
+      }
+      .actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
       .muted { background: #fff; color: #020617; border-color: #e2e8f0; }
+      .muted:hover { background: #f8fafc; color: #020617; border-color: #cbd5e1; }
       .ok { color: #15803d; }
       .warn { color: #b45309; }
+      .status-line {
+        margin-top: 14px; min-height: 42px; border: 1px solid #e2e8f0; border-radius: 16px;
+        background: #f8fafc; padding: 10px 12px; color: #475569; font-size: 13px; font-weight: 750;
+        display: flex; align-items: center; gap: 10px;
+      }
+      .status-dot {
+        width: 9px; height: 9px; border-radius: 999px; background: #94a3b8; flex: 0 0 auto;
+      }
+      .status-line.busy .status-dot { background: #0284c7; animation: pulse-dot .8s ease-in-out infinite; }
+      .status-line.done .status-dot { background: #16a34a; }
+      .status-line.error .status-dot { background: #dc2626; }
+      .logs-panel {
+        margin-top: 12px; border: 1px solid #dbeafe; border-radius: 16px; background: #f8fafc;
+        padding: 12px; color: #334155;
+      }
+      .logs-panel[hidden] { display: none; }
+      .logs-panel pre {
+        margin: 8px 0 0; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+        font-family: "JetBrains Mono", Consolas, monospace; font-size: 11px; line-height: 1.45;
+      }
+      @keyframes progress-run {
+        0% { transform: translateX(-120%); }
+        55% { transform: translateX(95%); }
+        100% { transform: translateX(260%); }
+      }
+      @keyframes button-run {
+        0% { transform: translateX(-130%); }
+        100% { transform: translateX(290%); }
+      }
+      @keyframes pulse-dot {
+        0%, 100% { transform: scale(1); opacity: .65; }
+        50% { transform: scale(1.45); opacity: 1; }
+      }
       @media (max-width: 620px) {
         main { padding: 16px; }
         .grid, .actions { grid-template-columns: 1fr; }
@@ -64,22 +125,25 @@
         </div>
 
         <div class="grid">
-          <div class="card">
-            <div class="label">API</div>
-            <div id="api" class="value warn">загрузка</div>
-          </div>
+            <div class="card" id="apiCard">
+              <div class="label">API</div>
+              <div id="api" class="value warn">загрузка</div>
+              <div class="progress"><span></span></div>
+            </div>
           <div class="card">
             <div class="label">Версия</div>
             <div id="version" class="value">-</div>
           </div>
-          <div class="card">
-            <div class="label">Печать</div>
-            <div id="lastPrint" class="value">ещё не печатали</div>
-          </div>
-          <div class="card">
-            <div class="label">Обновления</div>
-            <div id="update" class="value">ожидание</div>
-          </div>
+            <div class="card" id="printCard">
+              <div class="label">Печать</div>
+              <div id="lastPrint" class="value">ещё не печатали</div>
+              <div class="progress"><span></span></div>
+            </div>
+            <div class="card" id="updateCard">
+              <div class="label">Обновления</div>
+              <div id="update" class="value">ожидание</div>
+              <div class="progress"><span></span></div>
+            </div>
         </div>
 
         <div class="card" style="margin-top:14px">
@@ -92,23 +156,127 @@
         <div class="actions">
           <button id="refresh">Обновить принтеры</button>
           <button id="updates" class="muted">Проверить обновления</button>
+          <button id="urovoDriver" class="muted">Установить драйвер Urovo</button>
+          <button id="logs" class="muted">Логи</button>
         </div>
 
+        <div id="workStatus" class="status-line">
+          <span class="status-dot"></span>
+          <span id="workStatusText">Готов к работе</span>
+        </div>
         <p id="error" class="warn"></p>
+        <div id="logsPanel" class="logs-panel" hidden>
+          <div class="label">Логи</div>
+          <pre id="logsText"></pre>
+        </div>
       </section>
     </main>
     <script>
       const $ = (id) => document.getElementById(id);
       let selectedPrinter = '';
+      let lastPrintValue = '';
+      let latestStatus = {};
+      let logsOpen = false;
+
+      function setWorkState(state, text) {
+        const line = $('workStatus');
+        $('workStatusText').textContent = text;
+        line.className = `status-line ${state || ''}`.trim();
+      }
+
+      function setCardBusy(cardId, busy) {
+        const card = $(cardId);
+        if (card) card.classList.toggle('active', Boolean(busy));
+      }
+
+      function setButtonBusy(buttonId, busy, text) {
+        const button = $(buttonId);
+        if (!button) return;
+        if (!button.dataset.idleText) button.dataset.idleText = button.textContent;
+        button.classList.toggle('is-busy', Boolean(busy));
+        button.disabled = Boolean(busy);
+        button.textContent = busy ? text : button.dataset.idleText;
+      }
+
+      function pressButton(button) {
+        button.classList.add('is-pressed');
+        window.setTimeout(() => button.classList.remove('is-pressed'), 180);
+      }
+
+      async function runAction(options, action) {
+        const { buttonId, cardId, busyText, doneText, errorText } = options;
+        setButtonBusy(buttonId, true, busyText);
+        setCardBusy(cardId, true);
+        setWorkState('busy', busyText);
+        try {
+          const result = await action();
+          setWorkState('done', doneText);
+          return result;
+        } catch (error) {
+          setWorkState('error', `${errorText}: ${error && error.message ? error.message : error}`);
+          throw error;
+        } finally {
+          setButtonBusy(buttonId, false);
+          window.setTimeout(() => setCardBusy(cardId, false), 450);
+        }
+      }
+
+      function isTechnicalLog(value) {
+        return /YAMLException|latest\.yml|Cannot parse update info|<!doctype|<html|node_modules|stack|Error:/i.test(String(value || ''));
+      }
+
+      function shortStatusText(value, fallback) {
+        const text = String(value || '').trim();
+        if (!text) return fallback;
+        if (isTechnicalLog(text) || text.length > 180) return 'обновления недоступны (подробности в логах)';
+        return text;
+      }
+
+      function shortErrorText(value) {
+        const text = String(value || '').trim();
+        if (!text) return '';
+        if (isTechnicalLog(text) || text.length > 220) return 'Есть техническая ошибка, подробности в логах';
+        return text;
+      }
+
+      function renderLogs(status) {
+        const rows = [
+          `Время: ${new Date().toLocaleString()}`,
+          `API: ${status.api || '-'}`,
+          `HTTP: ${status.httpPort || '-'}`,
+          `HTTPS: ${status.httpsPort || '-'}`,
+          `Версия: ${status.version || '-'}`,
+          `Платформа: ${status.platform || '-'}`,
+          `Выбранный принтер: ${status.selectedPrinter || '-'}`,
+          `Последняя печать: ${status.lastPrint || '-'}`,
+          '',
+          'Обновления:',
+          status.update || '-',
+          '',
+          'Последняя ошибка:',
+          status.lastError || '-',
+        ];
+        $('logsText').textContent = rows.join('\n');
+      }
 
       function renderStatus(status) {
+        latestStatus = status || {};
         $('api').textContent = status.api === 'ready' ? `готов: HTTPS ${status.httpsPort}` : status.api;
         $('api').className = status.api === 'ready' ? 'value ok' : 'value warn';
         $('version').textContent = status.version || '-';
         $('lastPrint').textContent = status.lastPrint || 'ещё не печатали';
-        $('update').textContent = status.update || 'ожидание';
-        $('error').textContent = status.lastError || '';
+        $('update').textContent = shortStatusText(status.update, 'ожидание');
+        $('error').textContent = shortErrorText(status.lastError);
+        renderLogs(status);
         selectedPrinter = status.selectedPrinter || selectedPrinter;
+        setCardBusy('apiCard', status.api !== 'ready' && status.api !== 'http-only');
+        setCardBusy('updateCard', /проверк|скач|check|download|update/i.test(status.update || ''));
+        if (status.lastPrint && status.lastPrint !== lastPrintValue) {
+          lastPrintValue = status.lastPrint;
+          setCardBusy('printCard', true);
+          setWorkState('done', `Печать отправлена: ${status.lastPrint}`);
+          window.setTimeout(() => setCardBusy('printCard', false), 900);
+        }
       }
 
       async function refreshPrinters() {
@@ -120,15 +288,62 @@
         }).join('');
       }
 
-      $('refresh').onclick = refreshPrinters;
-      $('updates').onclick = () => window.bridgeApi.checkUpdates();
+      $('refresh').onclick = (event) => {
+        pressButton(event.currentTarget);
+        runAction({
+          buttonId: 'refresh',
+          cardId: 'apiCard',
+          busyText: 'Обновляю список...',
+          doneText: 'Список принтеров обновлён',
+          errorText: 'Не удалось обновить принтеры',
+        }, refreshPrinters).catch(() => {});
+      };
+      $('updates').onclick = (event) => {
+        pressButton(event.currentTarget);
+        runAction({
+          buttonId: 'updates',
+          cardId: 'updateCard',
+          busyText: 'Проверяю обновления...',
+          doneText: 'Проверка обновлений запущена',
+          errorText: 'Ошибка проверки обновлений',
+        }, () => window.bridgeApi.checkUpdates()).catch(() => {});
+      };
+      $('urovoDriver').onclick = (event) => {
+        pressButton(event.currentTarget);
+        runAction({
+          buttonId: 'urovoDriver',
+          cardId: 'printCard',
+          busyText: 'Запускаю установщик Urovo...',
+          doneText: 'Установщик драйвера Urovo открыт',
+          errorText: 'Не удалось открыть драйвер Urovo',
+        }, () => window.bridgeApi.installUrovoDriver()).catch(() => {});
+      };
+      $('logs').onclick = (event) => {
+        pressButton(event.currentTarget);
+        logsOpen = !logsOpen;
+        $('logsPanel').hidden = !logsOpen;
+        renderLogs(latestStatus);
+        setWorkState(logsOpen ? 'done' : '', logsOpen ? 'Логи открыты' : 'Логи скрыты');
+      };
       $('printers').onchange = async (event) => {
         selectedPrinter = event.target.value;
+        setWorkState('busy', 'Сохраняю принтер...');
         await window.bridgeApi.setPrinter(selectedPrinter);
+        setWorkState('done', selectedPrinter ? `Принтер выбран: ${selectedPrinter}` : 'Будет использован системный принтер');
       };
 
       window.bridgeApi.onStatus(renderStatus);
-      window.bridgeApi.getStatus().then(renderStatus).then(refreshPrinters);
+      setWorkState('busy', 'Запускаю мост печати...');
+      window.bridgeApi.getStatus()
+        .then(renderStatus)
+        .then(() => runAction({
+          buttonId: 'refresh',
+          cardId: 'apiCard',
+          busyText: 'Получаю принтеры...',
+          doneText: 'Мост готов, принтеры загружены',
+          errorText: 'Ошибка запуска',
+        }, refreshPrinters))
+        .catch((error) => setWorkState('error', error && error.message ? error.message : String(error)));
     </script>
   </body>
 </html>
