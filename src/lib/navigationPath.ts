@@ -1,74 +1,122 @@
-import type { FloorZone, Shelf } from '@/store/warehouseStore';
+import type { FloorZone, Shelf, WarehouseSceneObject } from '@/store/warehouseStore';
 
 /** Совпадает с глубиной стеллажа в ShelfMesh */
 export const SHELF_DEPTH_M = 1.28;
 
 const CELL = 0.25;
 const SHELF_PAD = 0.08;
+const SCENE_OBJECT_PAD = 0.12;
 
-const WALKABLE_KINDS = new Set<FloorZone['kind']>(['free', 'packing', 'loading', 'storage']);
-
-export function getShelfFootprintAABB(shelf: Shelf): {
+type FootprintAABB = {
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
-} {
-  const w = shelf.width;
-  const d = SHELF_DEPTH_M;
+};
+
+const SCENE_OBJECT_FOOTPRINTS: Record<WarehouseSceneObject['kind'], [width: number, depth: number]> = {
+  wall: [3.4, 0.22],
+  curb: [2.8, 0.34],
+  stairs: [1.65, 1.65],
+  tree: [1.05, 1.05],
+  entrance: [1.6, 0.2],
+  exit: [1.6, 0.2],
+  gate: [2.2, 0.22],
+  door: [1.14, 0.22],
+  window: [1.58, 0.12],
+  column: [0.78, 0.78],
+  fence: [2.4, 0.14],
+  barrier: [2.55, 0.35],
+  ramp: [1.9, 1.6],
+  elevator: [1.35, 1.1],
+  office: [2.05, 1.5],
+  checkpoint: [1.55, 1.38],
+  fire_extinguisher: [0.45, 0.45],
+  charging_station: [0.55, 0.38],
+  sign: [0.8, 0.5],
+};
+
+function getRotatedFootprintAABB(
+  centerX: number,
+  centerZ: number,
+  width: number,
+  depth: number,
+  rotation: number,
+  pad: number,
+): FootprintAABB {
+  const w = width;
+  const d = depth;
   const corners: [number, number][] = [
     [-w / 2, -d / 2],
     [w / 2, -d / 2],
     [w / 2, d / 2],
     [-w / 2, d / 2],
   ];
-  const co = Math.cos(shelf.rotation);
-  const si = Math.sin(shelf.rotation);
+  const co = Math.cos(rotation);
+  const si = Math.sin(rotation);
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
   let maxZ = -Infinity;
   for (const [lx, lz] of corners) {
-    const wx = shelf.position[0] + lx * co + lz * si;
-    const wz = shelf.position[2] + (-lx * si + lz * co);
+    const wx = centerX + lx * co + lz * si;
+    const wz = centerZ + (-lx * si + lz * co);
     minX = Math.min(minX, wx);
     maxX = Math.max(maxX, wx);
     minZ = Math.min(minZ, wz);
     maxZ = Math.max(maxZ, wz);
   }
   return {
-    minX: minX - SHELF_PAD,
-    maxX: maxX + SHELF_PAD,
-    minZ: minZ - SHELF_PAD,
-    maxZ: maxZ + SHELF_PAD,
+    minX: minX - pad,
+    maxX: maxX + pad,
+    minZ: minZ - pad,
+    maxZ: maxZ + pad,
   };
+}
+
+export function getShelfFootprintAABB(shelf: Shelf): FootprintAABB {
+  return getRotatedFootprintAABB(
+    shelf.position[0],
+    shelf.position[2],
+    shelf.width,
+    SHELF_DEPTH_M,
+    shelf.rotation,
+    SHELF_PAD,
+  );
+}
+
+export function getSceneObjectFootprintAABB(object: WarehouseSceneObject): FootprintAABB {
+  const [baseWidth, baseDepth] = SCENE_OBJECT_FOOTPRINTS[object.kind] ?? [1.1, 0.9];
+  return getRotatedFootprintAABB(
+    object.position[0],
+    object.position[2],
+    baseWidth * Math.abs(object.scale[0]),
+    baseDepth * Math.abs(object.scale[2]),
+    object.rotation,
+    SCENE_OBJECT_PAD,
+  );
 }
 
 function pointInAABB(
   x: number,
   z: number,
-  box: { minX: number; maxX: number; minZ: number; maxZ: number },
+  box: FootprintAABB,
 ): boolean {
   return x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ;
-}
-
-function inWalkableZone(x: number, z: number, zones: FloorZone[]): boolean {
-  if (zones.length === 0) return true;
-  return zones.some(
-    (zone) => WALKABLE_KINDS.has(zone.kind) && pointInAABB(x, z, zone),
-  );
 }
 
 function cellBlocked(
   wx: number,
   wz: number,
-  shelfBoxes: { minX: number; maxX: number; minZ: number; maxZ: number }[],
-  zones: FloorZone[],
+  shelfBoxes: FootprintAABB[],
+  sceneObjectBoxes: FootprintAABB[],
 ): boolean {
   for (const b of shelfBoxes) {
     if (pointInAABB(wx, wz, b)) return true;
   }
-  if (!inWalkableZone(wx, wz, zones)) return true;
+  for (const b of sceneObjectBoxes) {
+    if (pointInAABB(wx, wz, b)) return true;
+  }
   return false;
 }
 
@@ -77,6 +125,7 @@ function buildBounds(
   start: [number, number],
   end: [number, number],
   zones: FloorZone[],
+  sceneObjects: WarehouseSceneObject[],
 ): { minX: number; maxX: number; minZ: number; maxZ: number } {
   const pad = 3;
   let minX = Math.min(start[0], end[0], -20);
@@ -95,6 +144,13 @@ function buildBounds(
     maxX = Math.max(maxX, z.maxX);
     minZ = Math.min(minZ, z.minZ);
     maxZ = Math.max(maxZ, z.maxZ);
+  }
+  for (const object of sceneObjects) {
+    const b = getSceneObjectFootprintAABB(object);
+    minX = Math.min(minX, b.minX);
+    maxX = Math.max(maxX, b.maxX);
+    minZ = Math.min(minZ, b.minZ);
+    maxZ = Math.max(maxZ, b.maxZ);
   }
   return {
     minX: minX - pad,
@@ -219,6 +275,42 @@ function findPath(
   return null;
 }
 
+function segmentBlocked(
+  from: [number, number],
+  to: [number, number],
+  shelfBoxes: FootprintAABB[],
+  sceneObjectBoxes: FootprintAABB[],
+): boolean {
+  const distance = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const steps = Math.max(1, Math.ceil(distance / (CELL * 0.5)));
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const x = from[0] + (to[0] - from[0]) * t;
+    const z = from[1] + (to[1] - from[1]) * t;
+    if (cellBlocked(x, z, shelfBoxes, sceneObjectBoxes)) return true;
+  }
+  return false;
+}
+
+function smoothPath(
+  points: [number, number][],
+  shelfBoxes: FootprintAABB[],
+  sceneObjectBoxes: FootprintAABB[],
+): [number, number][] {
+  if (points.length <= 2) return points;
+  const smoothed: [number, number][] = [points[0]];
+  let anchor = 0;
+  while (anchor < points.length - 1) {
+    let next = points.length - 1;
+    while (next > anchor + 1 && segmentBlocked(points[anchor], points[next], shelfBoxes, sceneObjectBoxes)) {
+      next -= 1;
+    }
+    smoothed.push(points[next]);
+    anchor = next;
+  }
+  return smoothed;
+}
+
 export interface NavigationPathResult {
   /** Точки [x,z] в метрах по полу, первая — старт, последняя — цель товара */
   points: [number, number][];
@@ -235,9 +327,11 @@ export function computeNavigationPath(
   end: [number, number],
   shelves: Shelf[],
   zones: FloorZone[],
+  sceneObjects: WarehouseSceneObject[] = [],
 ): NavigationPathResult {
   const shelfBoxes = shelves.map(getShelfFootprintAABB);
-  const bounds = buildBounds(shelves, start, end, zones);
+  const sceneObjectBoxes = sceneObjects.map(getSceneObjectFootprintAABB);
+  const bounds = buildBounds(shelves, start, end, zones, sceneObjects);
   const w = bounds.maxX - bounds.minX;
   const d = bounds.maxZ - bounds.minZ;
   const nx = Math.max(1, Math.ceil(w / CELL));
@@ -248,7 +342,7 @@ export function computeNavigationPath(
     const row: boolean[] = [];
     for (let ix = 0; ix < nx; ix++) {
       const [wx, wz] = gridToWorld(ix, iz, bounds);
-      row.push(!cellBlocked(wx, wz, shelfBoxes, zones));
+      row.push(!cellBlocked(wx, wz, shelfBoxes, sceneObjectBoxes));
     }
     walkable.push(row);
   }
@@ -274,9 +368,10 @@ export function computeNavigationPath(
     return { points: [start, end], fallbackStraight: true };
   }
 
-  const points: [number, number][] = pathCells.map(([ix, iz]) => gridToWorld(ix, iz, bounds));
+  let points: [number, number][] = pathCells.map(([ix, iz]) => gridToWorld(ix, iz, bounds));
   points[0] = [start[0], start[1]];
   points[points.length - 1] = [end[0], end[1]];
+  points = smoothPath(points, shelfBoxes, sceneObjectBoxes);
 
   return { points, fallbackStraight: false };
 }
