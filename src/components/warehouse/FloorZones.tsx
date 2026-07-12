@@ -22,6 +22,7 @@ function ZoneMesh({
   onCreateBox,
   onCreateItem,
   onCreateCoil,
+  onMoveSelected,
   onSelect,
 }: {
   zone: FloorZone;
@@ -31,11 +32,14 @@ function ZoneMesh({
   onCreateBox: (position: [number, number]) => void;
   onCreateItem: (position: [number, number]) => void;
   onCreateCoil: (position: [number, number]) => void;
+  onMoveSelected: (position: [number, number]) => void;
   onSelect: (id: string) => void;
 }) {
   const ref = useRef<Mesh>(null);
   const borderRef = useRef<Mesh>(null);
   const selectedTool = useWarehouseStore((s) => s.selectedTool);
+  const userLocationPickMode = useWarehouseStore((s) => s.userLocationPickMode);
+  const setNavigationUserPosition = useWarehouseStore((s) => s.setNavigationUserPosition);
   const w = zone.maxX - zone.minX;
   const d = zone.maxZ - zone.minZ;
   const cx = (zone.minX + zone.maxX) / 2;
@@ -56,12 +60,21 @@ function ZoneMesh({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
+    if (userLocationPickMode) {
+      setNavigationUserPosition([e.point.x, e.point.z]);
+      toast.success('Точка «где я» сохранена');
+      return;
+    }
     if (selectedTool === 'delete') {
       onDelete(zone.id);
       return;
     }
     if (selectedTool === 'select') {
       onSelect(zone.id);
+      return;
+    }
+    if (selectedTool === 'move') {
+      onMoveSelected([e.point.x, e.point.z]);
       return;
     }
     if (zone.kind !== 'storage') {
@@ -149,12 +162,13 @@ export const FloorZones = () => {
   const addGroundPallet = useWarehouseStore((s) => s.addGroundPallet);
   const addGroundBox = useWarehouseStore((s) => s.addGroundBox);
   const addGroundItem = useWarehouseStore((s) => s.addGroundItem);
+  const moveSelectedObjectToPosition = useWarehouseStore((s) => s.moveSelectedObjectToPosition);
   const selectItem = useWarehouseStore((s) => s.selectItem);
   const zoneDrawFirstCorner = useWarehouseStore((s) => s.zoneDrawFirstCorner);
   const zoneDrawCurrentPoint = useWarehouseStore((s) => s.zoneDrawCurrentPoint);
   const selectedZoneKind = useWarehouseStore((s) => s.selectedZoneKind);
   const canEditWarehouse = useCanEditWarehouse();
-  const interactive = selectedTool === 'select' || (canEditWarehouse && ['delete', 'pallet', 'box', 'item', 'coil'].includes(selectedTool));
+  const interactive = selectedTool === 'select' || (canEditWarehouse && ['delete', 'move', 'pallet', 'box', 'item', 'coil'].includes(selectedTool));
   const handleCreatePallet = (position: [number, number]) => {
     const createdId = addGroundPallet(position);
     if (createdId) {
@@ -187,6 +201,13 @@ export const FloorZones = () => {
       toast.error('Бублик можно поставить только в зоне хранения');
     }
   };
+  const handleMoveSelected = (position: [number, number]) => {
+    const result = moveSelectedObjectToPosition(position);
+    if (result === 'ok') toast.success('Объект перемещён');
+    else if (result === 'no-selection') toast.error('Сначала выберите объект');
+    else if (result === 'not-ground') toast.error('Этот объект пока можно перемещать только через QR или ячейки стеллажа');
+    else toast.error('Перемещать можно только внутри зоны хранения');
+  };
   const preview =
     selectedTool === 'zone' && canEditWarehouse && zoneDrawFirstCorner && zoneDrawCurrentPoint
       ? {
@@ -214,6 +235,7 @@ export const FloorZones = () => {
           onCreateBox={handleCreateBox}
           onCreateItem={handleCreateItem}
           onCreateCoil={handleCreateCoil}
+          onMoveSelected={handleMoveSelected}
           onSelect={(id) => selectItem(id, 'zone')}
         />
       ))}
