@@ -20,6 +20,10 @@ import { Package, RotateCw, Trash2, X, QrCode, PlusCircle, Ruler, Weight } from 
 import { useCanEditWarehouse } from '@/store/authStore';
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer';
 
+function buildShelfLevelQrId(shelfId: string, level: number) {
+  return `shelf-level:${shelfId}:${Math.max(0, Math.floor(level))}`;
+}
+
 function shelfNumber(name: string): number | null {
   const match = name.match(/(\d+)\s*$/);
   if (!match) return null;
@@ -136,7 +140,7 @@ export const InfoPanel = () => {
   const selectedItem = selectedObjectType === 'item' ? items.find((item) => item.id === selectedItemId) : null;
   const selectedSceneObject = selectedObjectType === 'sceneObject' ? sceneObjects.find((object) => object.id === selectedItemId) : null;
   const selectedRotatable =
-    selectedObjectType && selectedItemId && selectedObjectType !== 'zone'
+    selectedObjectType && selectedItemId && selectedObjectType !== 'zone' && selectedObjectType !== 'shelfLevel'
       ? { id: selectedItemId, type: selectedObjectType, name: selectedItem?.name || selectedPallet?.name || selectedBox?.name || selectedSceneObject?.name || 'Объект' }
       : null;
   const selectedPallets = selectedShelf
@@ -165,6 +169,25 @@ export const InfoPanel = () => {
     quickFillPallet(palletId, fillCount);
     setFillTarget(null);
     setFillCount(4);
+  };
+
+  const handleRemoveShelf = (shelfId: string) => {
+    const shelf = shelves.find((row) => row.id === shelfId);
+    const shelfPallets = pallets.filter((pallet) => pallet.shelfId === shelfId);
+    const shelfBoxes = boxes.filter((box) => box.shelfId === shelfId);
+    const shelfPalletIds = new Set(shelfPallets.map((pallet) => pallet.id));
+    const shelfBoxIds = new Set(shelfBoxes.map((box) => box.id));
+    const shelfItems = items.filter(
+      (item) =>
+        item.shelfId === shelfId ||
+        (item.palletId && shelfPalletIds.has(item.palletId)) ||
+        (item.boxId && shelfBoxIds.has(item.boxId)),
+    );
+
+    const confirmed = window.confirm(
+      `Удалить ${shelf?.name || 'стеллаж'}?\n\nВместе со стеллажом удалятся:\n- палеты: ${shelfPallets.length}\n- коробки: ${shelfBoxes.length}\n- товары: ${shelfItems.length}`,
+    );
+    if (confirmed) removeShelf(shelfId);
   };
 
   const content = (
@@ -450,7 +473,21 @@ export const InfoPanel = () => {
                 <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-2">
                   {Array.from({ length: selectedShelf.beamTiers }).map((_, index) => (
                     <label key={index} className="flex flex-col gap-1 text-[10px] text-slate-500">
-                      {index + 1} полка, кг
+                      <span className="flex items-center justify-between gap-2">
+                        <span>{index + 1} полка, кг</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            selectItem(buildShelfLevelQrId(selectedShelf.id, index), 'shelfLevel');
+                          }}
+                          className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-50 px-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                          title={`QR полки ${index + 1}`}
+                        >
+                          <QrCode className="h-3 w-3" />
+                        </button>
+                      </span>
                       <input
                         type="number"
                         min={100}
@@ -468,7 +505,7 @@ export const InfoPanel = () => {
                 <button onClick={() => rotateShelf(selectedShelf.id)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-full bg-slate-950 px-3 py-2 text-xs font-bold text-white">
                   <RotateCw className="h-3 w-3" /> Повернуть
                 </button>
-                <button onClick={() => removeShelf(selectedShelf.id)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+                <button onClick={() => handleRemoveShelf(selectedShelf.id)} className="inline-flex min-h-11 items-center justify-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
                   <Trash2 className="h-3 w-3" /> Удалить
                 </button>
               </div>

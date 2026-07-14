@@ -118,16 +118,26 @@ function pickScannedItem(items: WarehouseItem[], scanId: string, activeZone: Flo
   return candidates.find((i) => !i.shelfId && !i.palletId && !i.boxId) ?? candidates[candidates.length - 1] ?? null;
 }
 
-type ScanTargetType = 'zone' | 'shelf' | 'pallet' | 'box';
+type ScanTargetType = 'zone' | 'shelf' | 'shelfLevel' | 'pallet' | 'box';
 
 interface ScanTarget {
   type: ScanTargetType;
   id: string;
   label: string;
+  shelfLevel?: number;
 }
 
 function sameScanId(value: string | undefined, scanId: string) {
   return normalizeScanName(value || '') === normalizeScanName(scanId);
+}
+
+function parseShelfLevelQrId(scanId: string) {
+  const match = String(scanId || '').match(/^shelf-level:(.+):(\d+)$/);
+  if (!match) return null;
+  return {
+    shelfId: match[1],
+    level: Math.max(0, Math.floor(Number(match[2]) || 0)),
+  };
 }
 
 interface ScanQrModalProps {
@@ -144,6 +154,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
   const moveItemToPallet = useWarehouseStore((s) => s.moveItemToPallet);
   const moveItemToBox = useWarehouseStore((s) => s.moveItemToBox);
   const moveItemToShelf = useWarehouseStore((s) => s.moveItemToShelf);
+  const moveBoxToShelf = useWarehouseStore((s) => s.moveBoxToShelf);
   const moveItemToFloorZone = useWarehouseStore((s) => s.moveItemToFloorZone);
   const movePalletToFloorZone = useWarehouseStore((s) => s.movePalletToFloorZone);
   const removeItem = useWarehouseStore((s) => s.removeItem);
@@ -228,6 +239,19 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
       const zone = floorZones.find((z) => z.id === scanId || sameScanId(z.name, scanId));
       if (zone) return { type: 'zone', id: zone.id, label: zoneLabel(zone) };
 
+      const shelfLevelTarget = parseShelfLevelQrId(scanId);
+      if (shelfLevelTarget) {
+        const shelf = shelves.find((s) => s.id === shelfLevelTarget.shelfId);
+        if (shelf) {
+          return {
+            type: 'shelfLevel',
+            id: shelf.id,
+            shelfLevel: Math.min(shelf.beamTiers - 1, shelfLevelTarget.level),
+            label: `${shelf.name || shelf.id} · полка ${shelfLevelTarget.level + 1}`,
+          };
+        }
+      }
+
       const shelf = shelves.find((s) => s.id === scanId || sameScanId(s.name, scanId));
       if (shelf) return { type: 'shelf', id: shelf.id, label: shelf.name || shelf.id };
 
@@ -250,12 +274,13 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         let ok = false;
         if (target.type === 'zone') ok = moveItemToFloorZone(itemId, target.id);
         else if (target.type === 'shelf') ok = moveItemToShelf(itemId, target.id);
+        else if (target.type === 'shelfLevel') ok = moveItemToShelf(itemId, target.id, target.shelfLevel);
         else if (target.type === 'pallet') ok = moveItemToPallet(itemId, target.id);
         else if (target.type === 'box') ok = moveItemToBox(itemId, target.id);
         if (ok) moved += 1;
       }
       if (moved > 0) {
-        setNavigationTargetFromItem(target.id, target.type);
+        setNavigationTargetFromItem(target.id, target.type === 'shelfLevel' ? 'shelf' : target.type);
       }
       return moved;
     },
@@ -270,9 +295,19 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         if (moved) setNavigationTargetFromItem(source.id, 'pallet');
         return moved;
       }
+      if (source.type === 'box' && (target.type === 'shelf' || target.type === 'shelfLevel')) {
+        const moved = moveBoxToShelf(source.id, target.id, target.type === 'shelfLevel' ? target.shelfLevel : undefined);
+        if (moved) setNavigationTargetFromItem(source.id, 'box');
+        return moved;
+      }
+      if ((source.type === 'shelf' || source.type === 'shelfLevel') && target.type === 'box') {
+        const moved = moveBoxToShelf(target.id, source.id, source.type === 'shelfLevel' ? source.shelfLevel : undefined);
+        if (moved) setNavigationTargetFromItem(target.id, 'box');
+        return moved;
+      }
       return false;
     },
-    [movePalletToFloorZone, setNavigationTargetFromItem],
+    [moveBoxToShelf, movePalletToFloorZone, setNavigationTargetFromItem],
   );
 
   const applyDecoded = useCallback(
@@ -310,7 +345,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         setEmbeddedOnly(null);
         setResolvedItemId(null);
         setResolvedBoxId(null);
-        setNavigationTargetFromItem(foundTarget.id, foundTarget.type);
+        setNavigationTargetFromItem(foundTarget.id, foundTarget.type === 'shelfLevel' ? 'shelf' : foundTarget.type);
         setPhase('scan');
         setQueuedItemScans((current) => {
           if (current.length === 0 && activeTarget && moveTargetObjectToTarget(activeTarget, foundTarget)) {
