@@ -17,13 +17,14 @@ import {
   type Shelf,
   type WarehouseItem,
   type WarehouseObjectType,
+  type RotatableWarehouseObjectType,
   useWarehouseStore,
 } from '@/store/warehouseStore';
 import { useCanEditWarehouse } from '@/store/authStore';
 
 const SHELF_BEAM_H = 0.06;
 
-type RotatableType = Exclude<WarehouseObjectType, 'zone'>;
+type RotatableType = RotatableWarehouseObjectType;
 
 function rotateXZ(x: number, z: number, rotation: number): [number, number] {
   const c = Math.cos(rotation);
@@ -147,8 +148,9 @@ export function RotationGizmo() {
   }, [gl.domElement, setObjectRotationDragging]);
 
   const selected = useMemo(() => {
-    const id = selectedObjectType && selectedObjectType !== 'zone' ? selectedItemId : selectedShelfId;
-    const type = selectedObjectType && selectedObjectType !== 'zone' ? selectedObjectType : selectedShelfId ? 'shelf' : null;
+    const selectedType = selectedObjectType && selectedObjectType !== 'zone' && selectedObjectType !== 'shelfLevel' ? selectedObjectType : null;
+    const id = selectedType ? selectedItemId : selectedShelfId;
+    const type = selectedType ? selectedType : selectedShelfId ? 'shelf' : null;
     if (!canEditWarehouse || selectedTool !== 'rotate' || !id || !type) return null;
     let center: [number, number, number] | null = null;
     let radius = 1.25;

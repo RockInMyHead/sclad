@@ -81,6 +81,15 @@ function getSlotNumber(value: unknown) {
   return (typeof value === 'number' && Number.isFinite(value) ? value : 0) + 1;
 }
 
+function parseShelfLevelQrId(id: string | null) {
+  const match = String(id || '').match(/^shelf-level:(.+):(\d+)$/);
+  if (!match) return null;
+  return {
+    shelfId: match[1],
+    level: Math.max(0, Math.floor(Number(match[2]) || 0)),
+  };
+}
+
 export const QRActionModal = () => {
   const selectedItemId = useWarehouseStore((s) => s.selectedItemId);
   const selectedObjectType = useWarehouseStore((s) => s.selectedObjectType);
@@ -99,16 +108,24 @@ export const QRActionModal = () => {
   const token = useAuthStore((s) => s.token);
   const user = useAuthStore((s) => s.user);
 
-  const selectedObject =
-    selectedObjectType === 'box'
-      ? boxes.find((b) => b.id === selectedItemId)
-      : selectedObjectType === 'pallet'
-        ? pallets.find((p) => p.id === selectedItemId)
-      : selectedObjectType === 'shelf'
-        ? shelves.find((s) => s.id === selectedItemId)
-      : selectedObjectType === 'zone'
-        ? floorZones.find((z) => z.id === selectedItemId)
-      : items.find((i) => i.id === selectedItemId);
+  const selectedObject = useMemo(() => {
+    if (selectedObjectType === 'box') return boxes.find((b) => b.id === selectedItemId);
+    if (selectedObjectType === 'pallet') return pallets.find((p) => p.id === selectedItemId);
+    if (selectedObjectType === 'shelf') return shelves.find((s) => s.id === selectedItemId);
+    if (selectedObjectType === 'shelfLevel') {
+      const parsed = parseShelfLevelQrId(selectedItemId);
+      const shelf = parsed ? shelves.find((s) => s.id === parsed.shelfId) : null;
+      if (!parsed || !shelf) return undefined;
+      return {
+        id: `shelf-level:${shelf.id}:${parsed.level}`,
+        name: `${shelf.name || shelf.id}, полка ${parsed.level + 1}`,
+        shelfId: shelf.id,
+        shelfLevel: parsed.level,
+      };
+    }
+    if (selectedObjectType === 'zone') return floorZones.find((z) => z.id === selectedItemId);
+    return items.find((i) => i.id === selectedItemId);
+  }, [boxes, floorZones, items, pallets, selectedItemId, selectedObjectType, shelves]);
   const isOpen = itemInfoOpen && !!selectedItemId && !!selectedObject;
   const selectedIsCoil = selectedObjectType !== 'box' && selectedObject && 'kind' in selectedObject && selectedObject.kind === 'coil';
 
@@ -121,12 +138,19 @@ export const QRActionModal = () => {
 
   const qrValue = useMemo(() => {
     if (!selectedObject) return '';
+    if (selectedObjectType === 'shelfLevel') {
+      if (typeof window === 'undefined') return selectedObject.id;
+      const companyQuery = user?.companyId ? `?companyId=${encodeURIComponent(String(user.companyId))}` : '';
+      return `${window.location.origin}/public/item/${encodeURIComponent(selectedObject.id)}${companyQuery}`;
+    }
     return buildItemQrPayload(selectedObject, user?.companyId);
-  }, [selectedObject, user?.companyId]);
+  }, [selectedObject, selectedObjectType, user?.companyId]);
 
   const handleNameChange = (value: string) => {
     if (!selectedObject) return;
-    if (selectedObjectType === 'box') {
+    if (selectedObjectType === 'shelfLevel') {
+      return;
+    } else if (selectedObjectType === 'box') {
       updateBoxFields(selectedObject.id, { name: value });
     } else if (selectedObjectType === 'pallet') {
       updatePalletFields(selectedObject.id, { name: value });
@@ -152,6 +176,8 @@ export const QRActionModal = () => {
         ? 'Палета и QR'
         : selectedObjectType === 'shelf'
           ? 'Стеллаж и QR'
+          : selectedObjectType === 'shelfLevel'
+            ? 'Полка стеллажа и QR'
           : selectedObjectType === 'zone'
             ? 'Зона и QR'
             : selectedIsCoil
@@ -219,6 +245,39 @@ export const QRActionModal = () => {
             id: item.id,
             name: getOneCDisplayName(oneCProducts, item.name || item.id, item.name || item.id),
             meta: `${item.kind === 'coil' ? 'Бублик' : 'Товар'} · ${item.quantity ?? 1} шт.`,
+          })),
+      ];
+    }
+
+    if (selectedObjectType === 'shelfLevel' && 'shelfId' in selectedObject) {
+      const shelfId = selectedObject.shelfId;
+      const level = selectedObject.shelfLevel ?? 0;
+      const levelPalletIds = new Set(pallets.filter((pallet) => pallet.shelfId === shelfId && pallet.shelfLevel === level).map((pallet) => pallet.id));
+      const levelBoxIds = new Set(boxes.filter((box) => box.shelfId === shelfId && box.shelfLevel === level).map((box) => box.id));
+      return [
+        ...pallets
+          .filter((pallet) => levelPalletIds.has(pallet.id))
+          .map((pallet) => ({
+            objectType: 'pallet' as const,
+            id: pallet.id,
+            name: pallet.name || pallet.id,
+            meta: `Палета · слот ${pallet.position + 1}`,
+          })),
+        ...boxes
+          .filter((box) => levelBoxIds.has(box.id))
+          .map((box) => ({
+            objectType: 'box' as const,
+            id: box.id,
+            name: box.name || box.id,
+            meta: `Коробка · ${items.filter((item) => item.boxId === box.id).length} тов.`,
+          })),
+        ...items
+          .filter((item) => item.shelfId === shelfId && (item.shelfLevel ?? 0) === level)
+          .map((item) => ({
+            objectType: 'item' as const,
+            id: item.id,
+            name: getOneCDisplayName(oneCProducts, item.name || item.id, item.name || item.id),
+            meta: `${item.kind === 'coil' ? 'Бублик' : 'Товар'} · слот ${(item.shelfSlot ?? 0) + 1} · ${item.quantity ?? 1} шт.`,
           })),
       ];
     }
@@ -297,7 +356,7 @@ export const QRActionModal = () => {
     const quantity = 'quantity' in selectedObject ? `${selectedObject.quantity ?? 1} шт.` : objectContents.length ? `${objectContents.length} объектов` : '';
     const weight = 'weightKg' in selectedObject && Number(selectedObject.weightKg) > 0 ? `${selectedObject.weightKg} кг` : '';
     return {
-      objectType: getObjectTypeLabel(selectedObjectType),
+      objectType: selectedObjectType === 'shelfLevel' ? 'Полка стеллажа' : getObjectTypeLabel(selectedObjectType),
       objectId: selectedObject.id,
       name,
       qrValue,
@@ -471,6 +530,7 @@ export const QRActionModal = () => {
                 id="item-one-c-id"
                 value={inputName}
                 onChange={(e) => handleNameChange(e.target.value)}
+                disabled={selectedObjectType === 'shelfLevel'}
                 className="h-11 rounded-xl border-slate-200 bg-white font-mono text-sm shadow-sm"
                 placeholder="Например: 00-00012345"
                 autoFocus

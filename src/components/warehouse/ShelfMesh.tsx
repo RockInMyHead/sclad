@@ -70,15 +70,30 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
   const slotCount = getShelfSlotCount(shelf);
   const slotW = getShelfPalletSlotWidth(shelf);
 
+  const confirmRemoveShelf = () => {
+    const shelfPalletIds = new Set(pallets.map((pallet) => pallet.id));
+    const shelfBoxIds = new Set(boxes.map((box) => box.id));
+    const shelfItems = items.filter(
+      (item) =>
+        item.shelfId === shelf.id ||
+        (item.palletId && shelfPalletIds.has(item.palletId)) ||
+        (item.boxId && shelfBoxIds.has(item.boxId)),
+    );
+    const confirmed = window.confirm(
+      `Удалить ${shelf.name || 'стеллаж'}?\n\nВместе со стеллажом удалятся:\n- палеты: ${pallets.length}\n- коробки: ${boxes.length}\n- товары: ${shelfItems.length}`,
+    );
+    if (confirmed) removeShelf(shelf.id);
+  };
+
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectShelf(shelf.id);
-    else if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id);
+    else if (selectedTool === 'delete' && canEditWarehouse) confirmRemoveShelf();
   };
 
   const handleShelfClick = (level: number, slot?: number) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (selectedTool === 'delete' && canEditWarehouse) { removeShelf(shelf.id); return; }
+    if (selectedTool === 'delete' && canEditWarehouse) { confirmRemoveShelf(); return; }
     if (!canEditWarehouse) {
       if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectShelf(shelf.id);
       return;
@@ -185,7 +200,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
           key={`post-${i}`}
           position={[x, totalHeight / 2, z]}
           castShadow
-          onClick={(e) => { e.stopPropagation(); if (selectedTool === 'delete' && canEditWarehouse) removeShelf(shelf.id); else if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectShelf(shelf.id); }}
+          onClick={(e) => { e.stopPropagation(); if (selectedTool === 'delete' && canEditWarehouse) confirmRemoveShelf(); else if (selectedTool === 'select' || selectedTool === 'move' || selectedTool === 'rotate') selectShelf(shelf.id); }}
         >
           <boxGeometry args={[POST_SIZE, totalHeight, POST_SIZE]} />
           <meshStandardMaterial color={selectedTool === 'delete' ? '#ef4444' : postColor} metalness={0.12} roughness={0.42} />
