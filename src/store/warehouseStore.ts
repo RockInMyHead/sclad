@@ -72,6 +72,22 @@ export interface Pallet {
   rotation?: number;
 }
 
+export function normalizePalletName(name: unknown, index: number) {
+  const raw = typeof name === 'string' ? name.trim() : '';
+  const palletPrefix = '\u041f\u0430\u043b\u0435\u0442\u0430';
+  const fallbackNumber = raw.match(/(\d+)\s*$/)?.[1] ?? String(index + 1);
+  if (!raw) return `${palletPrefix} ${fallbackNumber}`;
+  if (raw.startsWith(palletPrefix)) return raw;
+  if (
+    raw.includes('�') ||
+    raw.includes('?') ||
+    (raw.includes('Р') && (raw.includes('°') || raw.includes('»') || raw.includes('џ') || raw.includes(' ')))
+  ) {
+    return `${palletPrefix} ${fallbackNumber}`;
+  }
+  return raw;
+}
+
 export interface Box {
   id: string;
   name: string;
@@ -382,7 +398,7 @@ interface WarehouseState {
   ) => 'ok' | 'no-selection' | 'not-supported' | 'not-found' | 'occupied' | 'no-space' | 'too-tall';
   setTool: (tool: Tool) => void;
   selectShelf: (id: string | null) => void;
-  selectItem: (id: string | null, type?: WarehouseObjectType) => void;
+  selectItem: (id: string | null, type?: WarehouseObjectType, openInfo?: boolean) => void;
   highlightItem: (id: string | null, type?: WarehouseObjectType) => void;
   rotateShelf: (id: string) => void;
   rotateObject: (id: string, type: RotatableWarehouseObjectType) => void;
@@ -1368,7 +1384,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           ...state.pallets,
           {
             id: genId(),
-            name: `Палета ${state.pallets.length + 1}`,
+            name: `������ ${state.pallets.length + 1}`,
             roomId: shelf.roomId ?? state.activeRoomId,
             floorIndex: shelf.floorIndex ?? state.activeFloorIndex,
             shelfId,
@@ -1402,7 +1418,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           ...state.pallets,
           {
             id,
-            name: `РџР°Р»РµС‚Р° ${state.pallets.length + 1}`,
+            name: `������ ${state.pallets.length + 1}`,
             ...scopePatch(state),
             shelfId: null,
             shelfLevel: 0,
@@ -2881,11 +2897,17 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
   setZoneDrawFirstCorner: (corner) => set({ zoneDrawFirstCorner: corner, zoneDrawCurrentPoint: corner }),
   setZoneDrawCurrentPoint: (point) => set({ zoneDrawCurrentPoint: point }),
   selectShelf: (id) => set({ selectedShelfId: id, selectedItemId: null, selectedObjectType: null, itemInfoOpen: false }),
-  selectItem: (id, type = 'item') =>
+  selectItem: (id, type = 'item', openInfo) =>
     set((state) => ({
+      selectedShelfId: null,
       selectedItemId: id,
       selectedObjectType: id ? type : null,
-      itemInfoOpen: state.selectedTool === 'move' || state.selectedTool === 'rotate' || type === 'sceneObject' ? false : Boolean(id),
+      itemInfoOpen:
+        state.selectedTool === 'move' || state.selectedTool === 'rotate' || type === 'sceneObject'
+          ? false
+          : (openInfo ?? type === 'item')
+            ? Boolean(id)
+            : false,
       highlightedItemId: id,
       highlightedObjectType: id ? type : null,
     })),
@@ -3100,8 +3122,9 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
         })
       : [];
     const normalizedPallets: Pallet[] = Array.isArray(snap.pallets)
-      ? snap.pallets.map((p): Pallet => ({
+      ? snap.pallets.map((p, index): Pallet => ({
           ...p,
+          name: normalizePalletName(p.name, index),
           shelfId: typeof p.shelfId === 'string' ? p.shelfId : null,
           roomId: typeof p.roomId === 'string' ? p.roomId : normalizedShelves.find((s) => s.id === p.shelfId)?.roomId ?? DEFAULT_ROOM.id,
           floorIndex: Math.max(0, Math.floor(Number(p.floorIndex ?? normalizedShelves.find((s) => s.id === p.shelfId)?.floorIndex) || 0)),

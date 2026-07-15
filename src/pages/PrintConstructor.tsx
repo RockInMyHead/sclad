@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
   SelectContent,
@@ -99,6 +100,35 @@ export default function PrintConstructor() {
     updateActiveTemplate({
       elements: activeTemplate.elements.map((element) => (element.id === id ? { ...element, ...patch } : element)),
     });
+  };
+
+  const updateTextElement = (element: PrintTemplateElement, patch: Partial<PrintTemplateElement>) => {
+    const next = { ...element, ...patch };
+    const autoHeight = estimateTextHeightMm(next.text || '', next.width, next.fontSize);
+    updateElement(element.id, {
+      ...patch,
+      height: clamp(autoHeight, 1, activeTemplate.paperHeightMm - next.y),
+    });
+  };
+
+  const updateSelectedElementWidth = (value: number) => {
+    if (!selectedElement) return;
+    const width = clamp(value, 1, activeTemplate.paperWidthMm - selectedElement.x);
+    if (selectedElement.kind === 'text') {
+      updateTextElement(selectedElement, { width });
+      return;
+    }
+    updateElement(selectedElement.id, { width });
+  };
+
+  const updateSelectedTextFontSize = (value: number) => {
+    if (!selectedElement) return;
+    const fontSize = clamp(value, 1.8, 20);
+    if (selectedElement.kind === 'text') {
+      updateTextElement(selectedElement, { fontSize });
+      return;
+    }
+    updateElement(selectedElement.id, { fontSize });
   };
 
   const addElement = (kind: PrintTemplateElementKind, fieldKey?: PrintTemplateFieldKey) => {
@@ -286,7 +316,7 @@ export default function PrintConstructor() {
                   key={element.id}
                   type="button"
                   onPointerDown={startDrag(element)}
-                  className={`absolute box-border flex items-center overflow-hidden border text-left ${
+                  className={`absolute box-border flex items-start overflow-hidden border text-left ${
                     selectedElementId === element.id ? 'border-sky-600 ring-2 ring-sky-200' : 'border-slate-300'
                   } ${element.kind === 'rect' ? 'bg-slate-50/70' : 'bg-white/90'}`}
                   style={{
@@ -303,7 +333,10 @@ export default function PrintConstructor() {
                   {element.kind === 'qr' ? (
                     <QrCode className="h-full w-full text-slate-950" />
                   ) : element.kind === 'rect' ? null : (
-                    <span className="truncate">
+                    <span
+                      className="block max-h-full w-full overflow-hidden whitespace-pre-wrap break-all leading-tight"
+                      style={{ textAlign: element.align }}
+                    >
                       {element.kind === 'field' && element.fieldKey ? SAMPLE_VALUES[element.fieldKey] : element.text}
                     </span>
                   )}
@@ -352,18 +385,22 @@ export default function PrintConstructor() {
                 )}
                 {selectedElement.kind === 'text' && (
                   <LabeledInput label="Текст">
-                    <Input value={selectedElement.text || ''} onChange={(e) => updateElement(selectedElement.id, { text: e.target.value })} className={constructorInputClass} />
+                    <Textarea
+                      value={selectedElement.text || ''}
+                      onChange={(e) => updateTextElement(selectedElement, { text: e.target.value })}
+                      className={`${constructorInputClass} min-h-24 resize-y leading-snug`}
+                    />
                   </LabeledInput>
                 )}
                 <div className="grid grid-cols-2 gap-2">
                   <NumberControl label="X, мм" value={selectedElement.x} onChange={(value) => updateElement(selectedElement.id, { x: clamp(value, 0, activeTemplate.paperWidthMm - selectedElement.width) })} />
                   <NumberControl label="Y, мм" value={selectedElement.y} onChange={(value) => updateElement(selectedElement.id, { y: clamp(value, 0, activeTemplate.paperHeightMm - selectedElement.height) })} />
-                  <NumberControl label="Ширина" value={selectedElement.width} onChange={(value) => updateElement(selectedElement.id, { width: clamp(value, 1, activeTemplate.paperWidthMm - selectedElement.x) })} />
+                  <NumberControl label="Ширина" value={selectedElement.width} onChange={updateSelectedElementWidth} />
                   <NumberControl label="Высота" value={selectedElement.height} onChange={(value) => updateElement(selectedElement.id, { height: clamp(value, 1, activeTemplate.paperHeightMm - selectedElement.y) })} />
                 </div>
                 {selectedElement.kind !== 'qr' && selectedElement.kind !== 'rect' && (
                   <>
-                    <NumberControl label="Размер текста, мм" value={selectedElement.fontSize} onChange={(value) => updateElement(selectedElement.id, { fontSize: clamp(value, 1.8, 20) })} />
+                    <NumberControl label="Размер текста, мм" value={selectedElement.fontSize} onChange={updateSelectedTextFontSize} />
                     <LabeledInput label="Выравнивание">
                       <Select value={selectedElement.align} onValueChange={(value) => updateElement(selectedElement.id, { align: value as PrintTemplateElement['align'] })}>
                         <SelectTrigger className={constructorSelectClass}><SelectValue /></SelectTrigger>
@@ -424,6 +461,49 @@ function NumberControl({ label, value, onChange }: { label: string; value: numbe
       />
     </LabeledInput>
   );
+}
+
+function estimateTextHeightMm(text: string, widthMm: number, fontSizeMm: number) {
+  const safeWidth = Math.max(1, widthMm);
+  const safeFont = Math.max(1.8, fontSizeMm);
+  const charsPerLine = Math.max(1, Math.floor(safeWidth / Math.max(0.7, safeFont * 0.48)));
+  const lineCount = String(text || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .reduce((total, rawLine) => {
+      const normalized = rawLine.trim();
+      if (!normalized) return total + 1;
+
+      const words = normalized.split(/\s+/).filter(Boolean);
+      let lines = 1;
+      let used = 0;
+
+      for (const word of words) {
+        const len = word.length;
+        if (len > charsPerLine) {
+          if (used > 0) {
+            lines += 1;
+            used = 0;
+          }
+          lines += Math.max(0, Math.ceil(len / charsPerLine) - 1);
+          used = len % charsPerLine || charsPerLine;
+          continue;
+        }
+
+        const next = used === 0 ? len : used + 1 + len;
+        if (next <= charsPerLine) {
+          used = next;
+        } else {
+          lines += 1;
+          used = len;
+        }
+      }
+
+      return total + lines;
+    }, 0);
+
+  return Math.max(safeFont * 1.25 + 1, lineCount * safeFont * 1.12 + 1.5);
 }
 
 function clamp(value: number, min: number, max: number) {

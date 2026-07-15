@@ -662,7 +662,7 @@ export const QRActionModal = () => {
                           variant="outline"
                           size="icon"
                           className="h-9 w-9 shrink-0 rounded-xl border-slate-200 bg-white text-slate-600 shadow-sm hover:text-slate-950"
-                          onClick={() => selectItem(content.id, content.objectType)}
+                          onClick={() => selectItem(content.id, content.objectType, true)}
                           title="Открыть QR-код"
                         >
                           <QrCode className="h-4 w-4" />
