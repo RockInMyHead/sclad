@@ -5,8 +5,7 @@ import {
   type PrintObjectData,
   type PrintTemplate,
 } from '@/lib/printTemplates';
-import { isBrowserUsbPrinterSupported, printBrowserUsbQrLabel, getBrowserUsbPrinterName } from '@/lib/browserUsbPrinter';
-import { isBrowserSerialPrinterSupported, printSerialQrLabel, getBrowserSerialPrinterName } from '@/lib/browserSerialPrinter';
+import { isBrowserUsbPrinterSupported, printBrowserUsbQrLabel } from '@/lib/browserUsbPrinter';
 import {
   LOCAL_PRINTER_NAME_STORAGE_KEY,
   RAW_PRINTER_IP_STORAGE_KEY,
@@ -128,18 +127,6 @@ export async function printQrSvgDirect(
   }
 
   try {
-    // 1. Уже подключённые устройства — без диалогов
-    if (getBrowserSerialPrinterName()) {
-      const serialPrinted = await printSerialQrLabel(title, value);
-      if (serialPrinted) return true;
-    }
-
-    if (getBrowserUsbPrinterName()) {
-      const browserUsbPrinted = await printBrowserUsbQrLabel(title, value);
-      if (browserUsbPrinted) return true;
-    }
-
-    // 2. Тихие fallback'и (без диалогов выбора устройства)
     const rawPrinted = await tryRawNetworkQrPrint(title, value);
     if (rawPrinted) return true;
 
@@ -149,13 +136,6 @@ export async function printQrSvgDirect(
     const localPrinted = await tryLocalQrPrintAgent(title, value, imageData);
     if (localPrinted) return true;
 
-    // 3. С диалогом — Serial первым (портативные принтеры)
-    if (isBrowserSerialPrinterSupported()) {
-      const serialPrinted = await printSerialQrLabel(title, value);
-      if (serialPrinted) return true;
-    }
-
-    // 4. С диалогом — WebUSB (редко работает у портативных)
     if (isBrowserUsbPrinterSupported()) {
       const browserUsbPrinted = await printBrowserUsbQrLabel(title, value);
       if (browserUsbPrinted) return true;
@@ -387,24 +367,48 @@ function wrapCanvasText(
   maxLines: number,
   align: CanvasTextAlign = 'left',
 ) {
-  const normalized = String(text || '').replace(/\s+/g, ' ').trim();
+  const normalized = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
   if (!normalized) return;
-  const words = normalized.split(' ');
   const lines: string[] = [];
-  let line = '';
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (ctx.measureText(next).width <= maxWidth) {
-      line = next;
+  const sourceLines = normalized.split('\n');
+  for (const sourceLine of sourceLines) {
+    const words = sourceLine.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      lines.push('');
+      if (lines.length >= maxLines) break;
       continue;
     }
-    if (line) lines.push(line);
-    line = word;
+    let line = '';
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (ctx.measureText(next).width <= maxWidth) {
+        line = next;
+        continue;
+      }
+      if (line) lines.push(line);
+      line = word;
+      if (ctx.measureText(line).width > maxWidth) {
+        let chunk = '';
+        for (const char of word) {
+          const nextChunk = `${chunk}${char}`;
+          if (ctx.measureText(nextChunk).width <= maxWidth || chunk.length === 0) {
+            chunk = nextChunk;
+            continue;
+          }
+          lines.push(chunk);
+          chunk = char;
+          if (lines.length >= maxLines) break;
+        }
+        line = chunk;
+      }
+      if (lines.length >= maxLines) break;
+    }
+    if (line && lines.length < maxLines) lines.push(line);
     if (lines.length >= maxLines) break;
   }
-  if (line && lines.length < maxLines) lines.push(line);
+  const clipped = lines.length > maxLines;
   lines.slice(0, maxLines).forEach((row, index) => {
-    const suffix = index === maxLines - 1 && lines.length === maxLines && words.join(' ').length > row.length ? '…' : '';
+    const suffix = index === maxLines - 1 && clipped ? '...' : '';
     ctx.textAlign = align;
     ctx.fillText(`${row}${suffix}`, x, y + index * lineHeight);
   });
