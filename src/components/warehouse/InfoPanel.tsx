@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   useWarehouseStore,
   MAX_ITEMS_PER_LAYER,
@@ -13,8 +13,10 @@ import {
   MIN_PALLET_SIZE_M,
   MAX_PALLET_WIDTH_M,
   MAX_PALLET_DEPTH_M,
+  PALLET_DEPTH_M,
   MIN_PALLET_HEIGHT_M,
   MAX_PALLET_HEIGHT_M,
+  normalizePalletName,
 } from '@/store/warehouseStore';
 import { Package, RotateCw, Trash2, X, QrCode, PlusCircle, Ruler, Weight } from 'lucide-react';
 import { useCanEditWarehouse } from '@/store/authStore';
@@ -79,6 +81,59 @@ function EditableTitle({
   );
 }
 
+function PalletSizeInput({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onCommit: (value: number) => void;
+}) {
+  const valueMm = Math.round(value * 1000);
+  const minMm = Math.round(min * 1000);
+  const maxMm = Math.round(max * 1000);
+  const [draft, setDraft] = useState(String(valueMm));
+
+  useEffect(() => {
+    setDraft(String(valueMm));
+  }, [valueMm]);
+
+  const commit = (raw: string) => {
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) return;
+    onCommit(Math.min(maxMm, Math.max(minMm, parsed)) / 1000);
+  };
+
+  return (
+    <label className="flex flex-col gap-1 text-[10px] text-slate-500">
+      {label}
+      <input
+        type="number"
+        min={minMm}
+        max={maxMm}
+        step={step}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          commit(e.target.value);
+        }}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+        className="h-10 w-full rounded-2xl border border-slate-200 bg-white px-2 text-xs text-slate-900"
+      />
+    </label>
+  );
+}
+
 export const InfoPanel = () => {
   const canEditWarehouse = useCanEditWarehouse();
   const shelves = useWarehouseStore((s) => s.shelves);
@@ -136,12 +191,13 @@ export const InfoPanel = () => {
   const selectedShelf = shelves.find((s) => s.id === selectedShelfId);
   const selectedPallet = selectedObjectType === 'pallet' ? pallets.find((p) => p.id === selectedItemId) : null;
   const selectedPalletShelf = selectedPallet ? shelves.find((s) => s.id === selectedPallet.shelfId) : null;
+  const selectedPalletName = selectedPallet ? normalizePalletName(selectedPallet.name, pallets.findIndex((p) => p.id === selectedPallet.id)) : '';
   const selectedBox = selectedObjectType === 'box' ? boxes.find((b) => b.id === selectedItemId) : null;
   const selectedItem = selectedObjectType === 'item' ? items.find((item) => item.id === selectedItemId) : null;
   const selectedSceneObject = selectedObjectType === 'sceneObject' ? sceneObjects.find((object) => object.id === selectedItemId) : null;
   const selectedRotatable =
     selectedObjectType && selectedItemId && selectedObjectType !== 'zone' && selectedObjectType !== 'shelfLevel'
-      ? { id: selectedItemId, type: selectedObjectType, name: selectedItem?.name || selectedPallet?.name || selectedBox?.name || selectedSceneObject?.name || 'Объект' }
+      ? { id: selectedItemId, type: selectedObjectType, name: selectedItem?.name || selectedPalletName || selectedBox?.name || selectedSceneObject?.name || 'Объект' }
       : null;
   const selectedPallets = selectedShelf
     ? pallets.filter((p) => p.shelfId === selectedShelf.id).sort((a, b) => a.shelfLevel - b.shelfLevel || a.position - b.position)
@@ -210,22 +266,24 @@ export const InfoPanel = () => {
           </div>
         </div>
       )}
-      {selectedPallet && selectedPalletShelf && (
+      {selectedPallet && (
         <div className="rounded-2xl border border-white/70 bg-white/90 p-3 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-md sm:p-4">
           <div className="mb-3 flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Палета</p>
               <EditableTitle
-                value={selectedPallet.name}
+                value={selectedPalletName}
                 onSave={(val) => updatePalletFields(selectedPallet.id, { name: val })}
                 canEdit={canEditWarehouse}
               />
               <p className="mt-1 text-[11px] text-slate-500">
-                {selectedPalletShelf.name}, ярус {selectedPallet.shelfLevel + 1}, слот {selectedPallet.position + 1}
+                {selectedPalletShelf
+                  ? `${selectedPalletShelf.name}, ярус ${selectedPallet.shelfLevel + 1}, слот ${selectedPallet.position + 1}`
+                  : 'Палета на полу зоны хранения'}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <button onClick={() => selectItem(selectedPallet.id, 'pallet')} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-slate-50 px-3 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900" title="QR палеты">
+              <button onClick={() => selectItem(selectedPallet.id, 'pallet', true)} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-slate-50 px-3 text-xs font-bold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900" title="QR палеты">
                 <QrCode className="h-4 w-4" />
                 QR
               </button>
@@ -251,24 +309,22 @@ export const InfoPanel = () => {
               <div className="grid grid-cols-3 gap-2">
                 {[
                   ['Ширина, мм', 'sizeW', MIN_PALLET_SIZE_M, MAX_PALLET_WIDTH_M, 10],
-                  ['Глубина, мм', 'sizeD', MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, selectedPalletShelf.depth * 0.94), 10],
+                  ['Глубина, мм', 'sizeD', MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, (selectedPalletShelf?.depth ?? PALLET_DEPTH_M) * 0.94), 10],
                   ['Высота, мм', 'sizeH', MIN_PALLET_HEIGHT_M, MAX_PALLET_HEIGHT_M, 5],
                 ].map(([label, key, min, max, step]) => {
                   const dimKey = key as 'sizeW' | 'sizeD' | 'sizeH';
-                  const value = getPalletRenderSize(selectedPallet, selectedPalletShelf, getShelfPalletSlotWidth(selectedPalletShelf))[dimKey];
+                  const slotWidth = selectedPalletShelf ? getShelfPalletSlotWidth(selectedPalletShelf) : undefined;
+                  const value = getPalletRenderSize(selectedPallet, selectedPalletShelf, slotWidth)[dimKey];
                   return (
-                    <label key={dimKey} className="flex flex-col gap-1 text-[10px] text-slate-500">
-                      {label as string}
-                      <input
-                        type="number"
-                        min={Math.round((min as number) * 1000)}
-                        max={Math.round((max as number) * 1000)}
-                        step={step as number}
-                        value={Math.round(value * 1000)}
-                        onChange={(e) => setPalletSize(selectedPallet.id, { [dimKey]: (parseInt(e.target.value, 10) || Math.round(value * 1000)) / 1000 })}
-                        className="h-10 w-full rounded-2xl border border-slate-200 bg-white px-2 text-xs text-slate-900"
-                      />
-                    </label>
+                    <PalletSizeInput
+                      key={dimKey}
+                      label={label as string}
+                      value={value}
+                      min={min as number}
+                      max={max as number}
+                      step={step as number}
+                      onCommit={(nextValue) => setPalletSize(selectedPallet.id, { [dimKey]: nextValue })}
+                    />
                   );
                 })}
               </div>
@@ -295,7 +351,7 @@ export const InfoPanel = () => {
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <button onClick={() => selectItem(selectedBox.id, 'box')} className="rounded-full bg-slate-50 p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900" title="QR коробки">
+              <button onClick={() => selectItem(selectedBox.id, 'box', true)} className="rounded-full bg-slate-50 p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900" title="QR коробки">
                 <QrCode className="h-4 w-4" />
               </button>
               <button onClick={() => selectItem(null)} className="rounded-full bg-slate-50 p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">
@@ -358,7 +414,7 @@ export const InfoPanel = () => {
               className="flex-1"
             />
             <div className="flex shrink-0 items-center gap-1">
-              <button onClick={() => selectItem(selectedShelf.id, 'shelf')} className="rounded-full bg-slate-50 p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900" title="QR стеллажа">
+              <button onClick={() => selectItem(selectedShelf.id, 'shelf', true)} className="rounded-full bg-slate-50 p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900" title="QR стеллажа">
                 <QrCode className="h-4 w-4" />
               </button>
               <button onClick={() => selectShelf(null)} className="rounded-full bg-slate-50 p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900">
@@ -480,7 +536,7 @@ export const InfoPanel = () => {
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            selectItem(buildShelfLevelQrId(selectedShelf.id, index), 'shelfLevel');
+                            selectItem(buildShelfLevelQrId(selectedShelf.id, index), 'shelfLevel', true);
                           }}
                           className="inline-flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-50 px-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                           title={`QR полки ${index + 1}`}
@@ -557,7 +613,7 @@ export const InfoPanel = () => {
                     <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <Package className="h-3.5 w-3.5 text-sky-700" />
-                        <span className="min-w-0 truncate text-xs font-semibold text-slate-950">{pallet.name}</span>
+                        <span className="min-w-0 truncate text-xs font-semibold text-slate-950">{normalizePalletName(pallet.name, pallets.findIndex((p) => p.id === pallet.id))}</span>
                       </div>
                       <div className="flex shrink-0 flex-wrap justify-end gap-1">
                         <button
@@ -571,7 +627,7 @@ export const InfoPanel = () => {
                         >
                           {pallet.condition === 'damaged' ? 'Повреждена' : 'Целая'}
                         </button>
-                        <button onClick={() => selectItem(pallet.id, 'pallet')} className="inline-flex min-h-8 items-center gap-1 rounded-full bg-slate-50 px-2.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Открыть QR палеты">
+                        <button onClick={() => selectItem(pallet.id, 'pallet', true)} className="inline-flex min-h-8 items-center gap-1 rounded-full bg-slate-50 px-2.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Открыть QR палеты">
                           <QrCode className="h-3 w-3" />
                           QR
                         </button>
@@ -599,18 +655,15 @@ export const InfoPanel = () => {
                           const dimKey = key as 'sizeW' | 'sizeD' | 'sizeH';
                           const value = palletSize[dimKey];
                           return (
-                            <label key={dimKey} className="flex flex-col gap-1 text-[10px] text-slate-500">
-                              {label}
-                              <input
-                                type="number"
-                                min={Math.round((min as number) * 1000)}
-                                max={Math.round((max as number) * 1000)}
-                                step={step as number}
-                                value={Math.round(value * 1000)}
-                                onChange={(e) => setPalletSize(pallet.id, { [dimKey]: (parseInt(e.target.value, 10) || Math.round(value * 1000)) / 1000 })}
-                                className="h-9 w-full rounded-2xl border border-slate-200 bg-white px-2 text-xs text-slate-900"
-                              />
-                            </label>
+                            <PalletSizeInput
+                              key={dimKey}
+                              label={label as string}
+                              value={value}
+                              min={min as number}
+                              max={max as number}
+                              step={step as number}
+                              onCommit={(nextValue) => setPalletSize(pallet.id, { [dimKey]: nextValue })}
+                            />
                           );
                         })}
                       </div>

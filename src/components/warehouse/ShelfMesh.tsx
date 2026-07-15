@@ -274,7 +274,10 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
               return (
                 <group key={pallet.id} position={[px, py, 0]} rotation={[0, pallet.rotation ?? 0, 0]}>
                   <mesh castShadow receiveShadow onClick={handlePalletClick(pallet.id)}>
-                    <boxGeometry args={[palletSize.sizeW, palletSize.sizeH, palletSize.sizeD]} />
+                    <boxGeometry
+                      key={`pallet-${palletSize.sizeW}-${palletSize.sizeH}-${palletSize.sizeD}`}
+                      args={[palletSize.sizeW, palletSize.sizeH, palletSize.sizeD]}
+                    />
                     <meshStandardMaterial
                       color={focusMode ? '#a8b1bf' : pallet.condition === 'damaged' ? '#7f1d1d' : PALLET_COLOR}
                       roughness={0.85}
@@ -283,7 +286,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
                   </mesh>
                   {pallet.condition === 'damaged' && (
                     <mesh position={[palletSize.sizeW * 0.16, palletSize.sizeH / 2 + 0.012, 0]} rotation={[0, 0, -0.16]}>
-                      <boxGeometry args={[palletSize.sizeW * 0.52, 0.018, 0.08]} />
+                      <boxGeometry key={`damage-${palletSize.sizeW}`} args={[palletSize.sizeW * 0.52, 0.018, 0.08]} />
                       <meshStandardMaterial color="#fecaca" roughness={0.6} />
                     </mesh>
                   )}
@@ -297,7 +300,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
                       key={`slat-${si}`}
                       position={[0, palletSize.sizeH / 2 + 0.006, si * (palletSize.sizeD * 0.32)]}
                     >
-                      <boxGeometry args={[palletSize.sizeW - 0.015, 0.008, palletSize.sizeD * 0.22]} />
+                      <boxGeometry key={`slat-${palletSize.sizeW}-${palletSize.sizeD}`} args={[palletSize.sizeW - 0.015, 0.008, palletSize.sizeD * 0.22]} />
                       <meshStandardMaterial color={focusMode ? '#d1d5db' : PALLET_SLAT_COLOR} roughness={0.95} metalness={0} />
                     </mesh>
                   ))}

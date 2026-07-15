@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Html } from '@react-three/drei';
 import { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { type Pallet, useWarehouseStore, PALLET_DEPTH_M, PALLET_H, PALLET_SLOT_X } from '@/store/warehouseStore';
+import { type Pallet, useWarehouseStore, PALLET_DEPTH_M, PALLET_H, PALLET_SLOT_X, normalizePalletName } from '@/store/warehouseStore';
 import { useCanEditWarehouse } from '@/store/authStore';
 
 interface GroundPalletMeshProps {
@@ -31,6 +31,7 @@ export const GroundPalletMesh = ({ pallet }: GroundPalletMeshProps) => {
   const d = pallet.sizeD ?? PALLET_DEPTH_M;
   const h = pallet.sizeH ?? PALLET_H;
   const palletItems = items.filter((item) => item.palletId === pallet.id);
+  const palletName = normalizePalletName(pallet.name, 0);
   const isSelected =
     (selectedObjectType === 'pallet' && selectedItemId === pallet.id) ||
     (highlightedObjectType === 'pallet' && highlightedItemId === pallet.id);
@@ -59,7 +60,7 @@ export const GroundPalletMesh = ({ pallet }: GroundPalletMeshProps) => {
       onPointerOut={() => setHovered(false)}
     >
       <mesh castShadow receiveShadow position={[0, h / 2, 0]}>
-        <boxGeometry args={[w, h, d]} />
+        <boxGeometry key={`body-${w}-${h}-${d}`} args={[w, h, d]} />
         <meshStandardMaterial
           color={pallet.condition === 'damaged' ? '#7f1d1d' : PALLET_COLOR}
           roughness={0.85}
@@ -71,7 +72,7 @@ export const GroundPalletMesh = ({ pallet }: GroundPalletMeshProps) => {
 
       {[-1, 0, 1].map((si) => (
         <mesh key={si} position={[0, h + 0.006, si * (d * 0.32)]}>
-          <boxGeometry args={[w - 0.015, 0.008, d * 0.22]} />
+          <boxGeometry key={`slat-${w}-${d}`} args={[w - 0.015, 0.008, d * 0.22]} />
           <meshStandardMaterial color={PALLET_SLAT_COLOR} roughness={0.95} metalness={0} />
         </mesh>
       ))}
@@ -84,7 +85,7 @@ export const GroundPalletMesh = ({ pallet }: GroundPalletMeshProps) => {
       )}
 
       <mesh position={[0, -0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[w * 1.18, d * 1.18]} />
+        <planeGeometry key={`shadow-${w}-${d}`} args={[w * 1.18, d * 1.18]} />
         <meshBasicMaterial color="#0f172a" transparent opacity={0.08} depthWrite={false} />
       </mesh>
 
@@ -95,13 +96,13 @@ export const GroundPalletMesh = ({ pallet }: GroundPalletMeshProps) => {
         style={{ pointerEvents: 'none', display: hovered || isSelected ? 'block' : 'none' }}
       >
         <div className="whitespace-nowrap rounded border border-white/20 bg-black/80 px-2 py-1 text-[10px] text-white">
-          {pallet.name} на полу ({palletItems.length} тов.)
+          {palletName} на полу ({palletItems.length} тов.)
         </div>
       </Html>
 
       {(isSelected || (hovered && selectedTool === 'delete')) && (
         <mesh position={[0, h / 2, 0]}>
-          <boxGeometry args={[w + 0.03, h + 0.03, d + 0.03]} />
+          <boxGeometry key={`outline-${w}-${h}-${d}`} args={[w + 0.03, h + 0.03, d + 0.03]} />
           <meshBasicMaterial
             color={selectedTool === 'delete' ? '#ef4444' : '#3b82f6'}
             wireframe
