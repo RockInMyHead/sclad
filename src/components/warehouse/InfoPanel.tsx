@@ -134,6 +134,47 @@ function PalletSizeInput({
   );
 }
 
+function PalletWeightInput({
+  value,
+  onCommit,
+}: {
+  value: number;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(Math.round(value * 10) / 10));
+
+  useEffect(() => {
+    setDraft(String(Math.round(value * 10) / 10));
+  }, [value]);
+
+  const commit = (raw: string) => {
+    const parsed = Number.parseFloat(raw.replace(',', '.'));
+    if (!Number.isFinite(parsed)) return;
+    onCommit(Math.max(0, Math.round(parsed * 10) / 10));
+  };
+
+  return (
+    <label className="flex flex-col gap-1 text-[10px] text-slate-500">
+      Масса, кг
+      <input
+        type="number"
+        min={0}
+        step={0.1}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          commit(e.target.value);
+        }}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+        className="h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"
+      />
+    </label>
+  );
+}
+
 export const InfoPanel = () => {
   const canEditWarehouse = useCanEditWarehouse();
   const shelves = useWarehouseStore((s) => s.shelves);
@@ -174,6 +215,7 @@ export const InfoPanel = () => {
 
   const [fillTarget, setFillTarget] = useState<string | null>(null);
   const [fillCount, setFillCount] = useState(4);
+  const [openShelfLevels, setOpenShelfLevels] = useState<Record<number, boolean>>({});
 
   const sortedShelves = useMemo(
     () =>
@@ -217,6 +259,53 @@ export const InfoPanel = () => {
         )
         .sort((a, b) => (a.shelfLevel ?? 0) - (b.shelfLevel ?? 0) || (a.shelfSlot ?? 0) - (b.shelfSlot ?? 0) || a.layer - b.layer || a.position - b.position)
     : [];
+  const selectedShelfLevelLoadKg = useMemo(() => {
+    if (!selectedShelf) return [];
+    const loadByLevel = Array.from({ length: selectedShelf.beamTiers }, () => 0);
+    const palletById = new Map(pallets.map((pallet) => [pallet.id, pallet]));
+    const boxById = new Map(boxes.map((box) => [box.id, box]));
+
+    selectedPallets.forEach((pallet) => {
+      const level = Math.max(0, Math.min(selectedShelf.beamTiers - 1, pallet.shelfLevel));
+      loadByLevel[level] += Math.max(0, Number(pallet.weightKg) || 0);
+    });
+
+    selectedShelfItems.forEach((item) => {
+      let level = item.shelfLevel ?? 0;
+      if (item.palletId) {
+        level = palletById.get(item.palletId)?.shelfLevel ?? level;
+      } else if (item.boxId) {
+        const box = boxById.get(item.boxId);
+        const parentPallet = box?.parentPalletId ? palletById.get(box.parentPalletId) : null;
+        level = parentPallet?.shelfLevel ?? box?.shelfLevel ?? level;
+      }
+      const safeLevel = Math.max(0, Math.min(selectedShelf.beamTiers - 1, level));
+      loadByLevel[safeLevel] += Math.max(0, Number(item.weightKg) || 0);
+    });
+
+    return loadByLevel;
+  }, [boxes, pallets, selectedPallets, selectedShelf, selectedShelfItems]);
+  const selectedShelfLevels = useMemo(() => {
+    if (!selectedShelf) return [];
+    const palletById = new Map(pallets.map((pallet) => [pallet.id, pallet]));
+    const boxById = new Map(boxes.map((box) => [box.id, box]));
+
+    return Array.from({ length: selectedShelf.beamTiers }, (_, level) => {
+      const levelPallets = selectedPallets.filter((pallet) => pallet.shelfLevel === level);
+      const levelBoxes = selectedBoxes.filter((box) => box.shelfLevel === level && !box.parentPalletId);
+      const levelItems = selectedShelfItems.filter((item) => {
+        if (item.palletId) return palletById.get(item.palletId)?.shelfLevel === level;
+        if (item.boxId) {
+          const box = boxById.get(item.boxId);
+          const parentPallet = box?.parentPalletId ? palletById.get(box.parentPalletId) : null;
+          return (parentPallet?.shelfLevel ?? box?.shelfLevel) === level;
+        }
+        return item.shelfId === selectedShelf.id && (item.shelfLevel ?? 0) === level;
+      });
+      const total = levelPallets.length + levelBoxes.length + levelItems.length;
+      return { level, pallets: levelPallets, boxes: levelBoxes, items: levelItems, total };
+    });
+  }, [boxes, pallets, selectedBoxes, selectedPallets, selectedShelf, selectedShelfItems]);
 
   const totalItems = selectedShelfItems.length;
   const maxFill = MAX_ITEMS_PER_LAYER * MAX_LAYERS_PER_PALLET;
@@ -328,6 +417,10 @@ export const InfoPanel = () => {
                   );
                 })}
               </div>
+              <PalletWeightInput
+                value={selectedPallet.weightKg ?? 10}
+                onCommit={(weightKg) => updatePalletFields(selectedPallet.id, { weightKg })}
+              />
               <button onClick={() => removePallet(selectedPallet.id)} className="inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
                 <Trash2 className="h-3 w-3" /> Удалить палету
               </button>
@@ -531,6 +624,16 @@ export const InfoPanel = () => {
                     <label key={index} className="flex flex-col gap-1 text-[10px] text-slate-500">
                       <span className="flex items-center justify-between gap-2">
                         <span>{index + 1} полка, кг</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                            selectedShelfLevelLoadKg[index] > getShelfLevelLoadLimitKg(selectedShelf, index)
+                              ? 'bg-rose-50 text-rose-700'
+                              : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                          title="Фактическая нагрузка / лимит"
+                        >
+                          {Math.round((selectedShelfLevelLoadKg[index] ?? 0) * 10) / 10}/{getShelfLevelLoadLimitKg(selectedShelf, index)}
+                        </span>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -601,171 +704,186 @@ export const InfoPanel = () => {
             </div>
           </div>
 
-          {selectedPallets.length > 0 && (
-            <div className="space-y-3">
-              {selectedPallets.map((pallet) => {
-                const palletItems = items.filter((i) => i.palletId === pallet.id).sort((a, b) => a.layer - b.layer || a.position - b.position);
-                const layerCount = palletItems.length > 0 ? Math.max(...palletItems.map((i) => i.layer)) + 1 : 0;
-                const slotWidth = getShelfPalletSlotWidth(selectedShelf);
-                const palletSize = getPalletRenderSize(pallet, selectedShelf, slotWidth);
-                return (
-                  <div key={pallet.id} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3">
-                    <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Package className="h-3.5 w-3.5 text-sky-700" />
-                        <span className="min-w-0 truncate text-xs font-semibold text-slate-950">{normalizePalletName(pallet.name, pallets.findIndex((p) => p.id === pallet.id))}</span>
-                      </div>
-                      <div className="flex shrink-0 flex-wrap justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setPalletCondition(pallet.id, pallet.condition === 'damaged' ? 'normal' : 'damaged')}
-                          className={`min-h-8 rounded-full px-2.5 text-[10px] font-bold ${
-                            pallet.condition === 'damaged'
-                              ? 'bg-rose-100 text-rose-700'
-                              : 'bg-emerald-50 text-emerald-700'
-                          }`}
-                        >
-                          {pallet.condition === 'damaged' ? 'Повреждена' : 'Целая'}
-                        </button>
-                        <button onClick={() => selectItem(pallet.id, 'pallet', true)} className="inline-flex min-h-8 items-center gap-1 rounded-full bg-slate-50 px-2.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Открыть QR палеты">
-                          <QrCode className="h-3 w-3" />
-                          QR
-                        </button>
-                        <button onClick={() => removePallet(pallet.id)} className="min-h-8 rounded-full bg-slate-50 px-2.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Удалить палету">
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="mb-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
-                      <span>{layerCount} сл.</span>
-                      <span>{palletItems.length} шт.</span>
-                      <span>
-                        {Math.round(palletSize.sizeW * 1000)}×{Math.round(palletSize.sizeD * 1000)}×{Math.round(palletSize.sizeH * 1000)} мм
-                      </span>
-                    </div>
-
-                    {canEditWarehouse && (
-                      <div className="mb-2 grid grid-cols-3 gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-2">
-                        {[
-                          ['Ш', 'sizeW', MIN_PALLET_SIZE_M, MAX_PALLET_WIDTH_M, 10],
-                          ['Г', 'sizeD', MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, selectedShelf.depth * 0.94), 10],
-                          ['В', 'sizeH', MIN_PALLET_HEIGHT_M, MAX_PALLET_HEIGHT_M, 5],
-                        ].map(([label, key, min, max, step]) => {
-                          const dimKey = key as 'sizeW' | 'sizeD' | 'sizeH';
-                          const value = palletSize[dimKey];
-                          return (
-                            <PalletSizeInput
-                              key={dimKey}
-                              label={label as string}
-                              value={value}
-                              min={min as number}
-                              max={max as number}
-                              step={step as number}
-                              onCommit={(nextValue) => setPalletSize(pallet.id, { [dimKey]: nextValue })}
-                            />
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {fillTarget === pallet.id ? (
-                      <div className="mb-2 grid grid-cols-[minmax(4rem,5rem)_1fr_auto] items-center gap-2">
-                        <input
-                          type="number"
-                          min={1}
-                          max={maxFill - palletItems.length}
-                          value={fillCount}
-                          onChange={(e) => setFillCount(Math.max(1, parseInt(e.target.value) || 1))}
-                          className="h-11 rounded-2xl border border-slate-200 bg-white px-3 text-center text-sm text-slate-900"
-                          autoFocus
-                        />
-                        <button onClick={() => handleFill(pallet.id)} className="h-11 rounded-full bg-slate-950 px-4 text-xs font-bold text-white">OK</button>
-                        <button onClick={() => setFillTarget(null)} className="rounded-full bg-slate-50 p-3 text-slate-500"><X className="h-3 w-3" /></button>
-                      </div>
-                    ) : (
-                      <div className="mb-2 grid grid-cols-2 gap-2">
-                        <button onClick={() => { setFillTarget(pallet.id); setFillCount(1); }} className="flex h-10 w-full items-center justify-center gap-1 rounded-full bg-sky-50 px-2 py-1 text-[10px] text-sky-700">
-                          <PlusCircle className="h-3 w-3" /> 1
-                        </button>
-                        <button onClick={() => { setFillTarget(pallet.id); setFillCount(4); }} className="flex h-10 w-full items-center justify-center gap-1 rounded-full bg-sky-50 px-2 py-1 text-[10px] text-sky-700">
-                          <PlusCircle className="h-3 w-3" /> 4
-                        </button>
-                      </div>
-                    )}
-
-                    {palletItems.length > 0 && (
-                      <div className="space-y-1">
-                        {palletItems.map((item) => (
-                          <div key={item.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-2 py-1">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <div className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: item.color }} />
-                              <span className="max-w-[6rem] truncate text-[10px] text-slate-900">{item.name}</span>
-                            </div>
-                            <div className="flex items-center gap-0.5">
-                              <button onClick={() => selectItem(item.id)} className="rounded-full bg-white p-2 text-slate-500 hover:text-slate-900"><QrCode className="h-3 w-3" /></button>
-                              <button onClick={() => removeItem(item.id)} className="rounded-full bg-white p-2 text-slate-500 hover:text-slate-900"><Trash2 className="h-2.5 w-2.5" /></button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {selectedBoxes.length > 0 && (
-            <div className="mt-3 space-y-2">
-              <h3 className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Коробки</h3>
-              {selectedBoxes.map((box) => (
-                <div key={box.id} className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
-                  <span className="min-w-0 truncate text-xs font-semibold text-slate-950">{box.name}</span>
+          <div className="space-y-2">
+            <h3 className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Содержимое по полкам</h3>
+            {selectedShelfLevels.map(({ level, pallets: levelPallets, boxes: levelBoxes, items: levelItems, total }) => {
+              const isOpen = openShelfLevels[level] ?? total > 0;
+              return (
+                <div key={level} className="overflow-hidden rounded-2xl border border-orange-200 border-l-4 border-l-orange-400 bg-orange-50/60 shadow-sm">
                   <button
                     type="button"
-                    onClick={() => setBoxCondition(box.id, box.condition === 'damaged' ? 'normal' : 'damaged')}
-                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                      box.condition === 'damaged'
-                        ? 'bg-rose-100 text-rose-700'
-                        : 'bg-emerald-50 text-emerald-700'
-                    }`}
+                    onClick={() => setOpenShelfLevels((current) => ({ ...current, [level]: !isOpen }))}
+                    className="flex min-h-14 w-full items-center justify-between gap-3 bg-orange-50/70 px-3 py-2.5 text-left"
                   >
-                    {box.condition === 'damaged' ? 'Сломана' : 'Целая'}
+                    <span className="min-w-0">
+                      <span className="block text-xs font-black text-slate-950">Полка {level + 1}</span>
+                      <span className="block text-[10px] font-semibold text-slate-500">
+                        {levelPallets.length} палет · {levelBoxes.length} коробок · {levelItems.length} товаров
+                      </span>
+                    </span>
+                    <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 font-mono text-[10px] font-semibold text-slate-600">
+                      {isOpen ? 'Скрыть' : 'Открыть'}
+                    </span>
                   </button>
-                </div>
-              ))}
-            </div>
-          )}
 
-          {selectedShelfItems.filter((item) => !item.palletId && !item.boxId && item.shelfId === selectedShelf.id).length > 0 && (
-            <div className="mt-3 space-y-2">
-              <h3 className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Товары на стеллаже</h3>
-              {selectedShelfItems
-                .filter((item) => !item.palletId && !item.boxId && item.shelfId === selectedShelf.id)
-                .map((item) => (
-                  <div key={item.id} className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
-                    <div className="min-w-0">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <div className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: item.color }} />
-                        <span className="truncate text-xs font-semibold text-slate-950">{item.name}</span>
-                      </div>
-                      <p className="mt-1 text-[10px] text-slate-500">
-                        Ярус {(item.shelfLevel ?? 0) + 1}, слот {(item.shelfSlot ?? 0) + 1} · {item.quantity ?? 1} шт.
-                      </p>
+                  {isOpen && (
+                    <div className="space-y-2 border-t border-orange-100 bg-white p-2">
+                      {total === 0 && (
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-white px-3 py-3 text-center text-[11px] text-slate-400">
+                          Полка пустая
+                        </div>
+                      )}
+
+                      {levelPallets.map((pallet) => {
+                        const palletItems = items.filter((i) => i.palletId === pallet.id).sort((a, b) => a.layer - b.layer || a.position - b.position);
+                        const layerCount = palletItems.length > 0 ? Math.max(...palletItems.map((i) => i.layer)) + 1 : 0;
+                        const slotWidth = getShelfPalletSlotWidth(selectedShelf);
+                        const palletSize = getPalletRenderSize(pallet, selectedShelf, slotWidth);
+                        return (
+                          <div key={pallet.id} className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3">
+                            <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                              <div className="flex min-w-0 items-center gap-2">
+                                <Package className="h-3.5 w-3.5 text-sky-700" />
+                                <span className="min-w-0 truncate text-xs font-semibold text-slate-950">{normalizePalletName(pallet.name, pallets.findIndex((p) => p.id === pallet.id))}</span>
+                              </div>
+                              <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setPalletCondition(pallet.id, pallet.condition === 'damaged' ? 'normal' : 'damaged')}
+                                  className={`min-h-8 rounded-full px-2.5 text-[10px] font-bold ${
+                                    pallet.condition === 'damaged' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'
+                                  }`}
+                                >
+                                  {pallet.condition === 'damaged' ? 'Повреждена' : 'Целая'}
+                                </button>
+                                <button onClick={() => selectItem(pallet.id, 'pallet', true)} className="inline-flex min-h-8 items-center gap-1 rounded-full bg-slate-50 px-2.5 text-[10px] font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900" title="Открыть QR палеты">
+                                  <QrCode className="h-3 w-3" />
+                                  QR
+                                </button>
+                                <button onClick={() => removePallet(pallet.id)} className="min-h-8 rounded-full bg-slate-50 px-2.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Удалить палету">
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="mb-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
+                              <span>Слот {pallet.position + 1}</span>
+                              <span>{layerCount} сл.</span>
+                              <span>{palletItems.length} шт.</span>
+                              <span>{Math.round(palletSize.sizeW * 1000)}×{Math.round(palletSize.sizeD * 1000)}×{Math.round(palletSize.sizeH * 1000)} мм</span>
+                            </div>
+
+                            {canEditWarehouse && (
+                              <div className="mb-2 grid grid-cols-3 gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-2">
+                                {[
+                                  ['Ш', 'sizeW', MIN_PALLET_SIZE_M, MAX_PALLET_WIDTH_M, 10],
+                                  ['Г', 'sizeD', MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, selectedShelf.depth * 0.94), 10],
+                                  ['В', 'sizeH', MIN_PALLET_HEIGHT_M, MAX_PALLET_HEIGHT_M, 5],
+                                ].map(([label, key, min, max, step]) => {
+                                  const dimKey = key as 'sizeW' | 'sizeD' | 'sizeH';
+                                  return (
+                                    <PalletSizeInput
+                                      key={dimKey}
+                                      label={label as string}
+                                      value={palletSize[dimKey]}
+                                      min={min as number}
+                                      max={max as number}
+                                      step={step as number}
+                                      onCommit={(nextValue) => setPalletSize(pallet.id, { [dimKey]: nextValue })}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {fillTarget === pallet.id ? (
+                              <div className="mb-2 grid grid-cols-[minmax(4rem,5rem)_1fr_auto] items-center gap-2">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={maxFill - palletItems.length}
+                                  value={fillCount}
+                                  onChange={(e) => setFillCount(Math.max(1, parseInt(e.target.value) || 1))}
+                                  className="h-11 rounded-2xl border border-slate-200 bg-white px-3 text-center text-sm text-slate-900"
+                                  autoFocus
+                                />
+                                <button onClick={() => handleFill(pallet.id)} className="h-11 rounded-full bg-slate-950 px-4 text-xs font-bold text-white">OK</button>
+                                <button onClick={() => setFillTarget(null)} className="rounded-full bg-slate-50 p-3 text-slate-500"><X className="h-3 w-3" /></button>
+                              </div>
+                            ) : (
+                              <div className="mb-2 grid grid-cols-2 gap-2">
+                                <button onClick={() => { setFillTarget(pallet.id); setFillCount(1); }} className="flex h-10 w-full items-center justify-center gap-1 rounded-full bg-sky-50 px-2 py-1 text-[10px] text-sky-700">
+                                  <PlusCircle className="h-3 w-3" /> 1
+                                </button>
+                                <button onClick={() => { setFillTarget(pallet.id); setFillCount(4); }} className="flex h-10 w-full items-center justify-center gap-1 rounded-full bg-sky-50 px-2 py-1 text-[10px] text-sky-700">
+                                  <PlusCircle className="h-3 w-3" /> 4
+                                </button>
+                              </div>
+                            )}
+
+                            {palletItems.length > 0 && (
+                              <div className="space-y-1">
+                                {palletItems.map((item) => (
+                                  <div key={item.id} className="flex items-center justify-between rounded-xl bg-slate-50 px-2 py-1">
+                                    <div className="flex min-w-0 items-center gap-2">
+                                      <div className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: item.color }} />
+                                      <span className="max-w-[8rem] truncate text-[10px] text-slate-900">{item.name}</span>
+                                    </div>
+                                    <div className="flex items-center gap-0.5">
+                                      <button onClick={() => selectItem(item.id)} className="rounded-full bg-white p-2 text-slate-500 hover:text-slate-900"><QrCode className="h-3 w-3" /></button>
+                                      <button onClick={() => removeItem(item.id)} className="rounded-full bg-white p-2 text-slate-500 hover:text-slate-900"><Trash2 className="h-2.5 w-2.5" /></button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {levelBoxes.map((box) => (
+                        <div key={box.id} className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                          <div className="min-w-0">
+                            <span className="block truncate text-xs font-semibold text-slate-950">{box.name}</span>
+                            <span className="text-[10px] text-slate-500">Слот {box.position + 1}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setBoxCondition(box.id, box.condition === 'damaged' ? 'normal' : 'damaged')}
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                              box.condition === 'damaged' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {box.condition === 'damaged' ? 'Сломана' : 'Целая'}
+                          </button>
+                        </div>
+                      ))}
+
+                      {levelItems.filter((item) => !item.palletId && !item.boxId).map((item) => (
+                        <div key={item.id} className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                          <div className="min-w-0">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <div className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: item.color }} />
+                              <span className="truncate text-xs font-semibold text-slate-950">{item.name}</span>
+                            </div>
+                            <p className="mt-1 text-[10px] text-slate-500">Слот {(item.shelfSlot ?? 0) + 1} · {item.quantity ?? 1} шт.</p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button onClick={() => selectItem(item.id)} className="rounded-full bg-slate-50 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="QR товара">
+                              <QrCode className="h-3 w-3" />
+                            </button>
+                            <button onClick={() => removeItem(item.id)} className="rounded-full bg-slate-50 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Удалить товар">
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button onClick={() => selectItem(item.id)} className="rounded-full bg-slate-50 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="QR товара">
-                        <QrCode className="h-3 w-3" />
-                      </button>
-                      <button onClick={() => removeItem(item.id)} className="rounded-full bg-slate-50 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900" title="Удалить товар">
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          )}
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       ) : (
         <div className="max-h-[70dvh] overflow-auto rounded-2xl border border-white/70 bg-white/90 p-3 shadow-[0_18px_40px_rgba(15,23,42,0.08)] backdrop-blur-md sm:max-h-[85dvh] sm:p-4">

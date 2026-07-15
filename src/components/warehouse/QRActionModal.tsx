@@ -561,6 +561,23 @@ export const QRActionModal = () => {
                     </div>
                   ))}
                 </div>
+                {selectedObjectType === 'item' && 'weightKg' in selectedObject && (
+                  <div className="max-w-[12rem] space-y-2">
+                    <Label className="font-['Inter'] text-[11px] font-semibold text-slate-600">Масса, кг</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      value={Number(selectedObject.weightKg) || 0}
+                      onChange={(e) =>
+                        updateItemFields(selectedObject.id, {
+                          weightKg: Math.max(0, Number.parseFloat(e.target.value.replace(',', '.')) || 0),
+                        })
+                      }
+                      className="h-10 rounded-xl border-slate-200 bg-white font-mono text-xs shadow-sm"
+                    />
+                  </div>
+                )}
                 {selectedIsCoil && (
                   <p className="rounded-xl bg-slate-50 px-3 py-2 font-['Inter'] text-[11px] leading-relaxed text-slate-500">
                     Штабель: на 2 нижних бублика ставится 1 сверху, на 3 нижних - 2 сверху, дальше по той же схеме.

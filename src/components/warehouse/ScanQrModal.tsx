@@ -155,6 +155,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
   const moveItemToBox = useWarehouseStore((s) => s.moveItemToBox);
   const moveItemToShelf = useWarehouseStore((s) => s.moveItemToShelf);
   const moveBoxToShelf = useWarehouseStore((s) => s.moveBoxToShelf);
+  const movePalletToShelf = useWarehouseStore((s) => s.movePalletToShelf);
   const moveItemToFloorZone = useWarehouseStore((s) => s.moveItemToFloorZone);
   const movePalletToFloorZone = useWarehouseStore((s) => s.movePalletToFloorZone);
   const removeItem = useWarehouseStore((s) => s.removeItem);
@@ -295,6 +296,16 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
         if (moved) setNavigationTargetFromItem(source.id, 'pallet');
         return moved;
       }
+      if (source.type === 'pallet' && (target.type === 'shelf' || target.type === 'shelfLevel')) {
+        const moved = movePalletToShelf(source.id, target.id, target.type === 'shelfLevel' ? target.shelfLevel : undefined);
+        if (moved) setNavigationTargetFromItem(source.id, 'pallet');
+        return moved;
+      }
+      if ((source.type === 'shelf' || source.type === 'shelfLevel') && target.type === 'pallet') {
+        const moved = movePalletToShelf(target.id, source.id, source.type === 'shelfLevel' ? source.shelfLevel : undefined);
+        if (moved) setNavigationTargetFromItem(target.id, 'pallet');
+        return moved;
+      }
       if (source.type === 'box' && (target.type === 'shelf' || target.type === 'shelfLevel')) {
         const moved = moveBoxToShelf(source.id, target.id, target.type === 'shelfLevel' ? target.shelfLevel : undefined);
         if (moved) setNavigationTargetFromItem(source.id, 'box');
@@ -307,7 +318,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
       }
       return false;
     },
-    [moveBoxToShelf, movePalletToFloorZone, setNavigationTargetFromItem],
+    [moveBoxToShelf, movePalletToFloorZone, movePalletToShelf, setNavigationTargetFromItem],
   );
 
   const applyDecoded = useCallback(
@@ -450,7 +461,7 @@ export const ScanQrModal = ({ open, onOpenChange }: ScanQrModalProps) => {
       toast.info('Данные из QR считаны, но объект не найден в текущем складе', { duration: 4500 });
       releaseScanner();
     },
-    [activeTarget, boxes, findScanTarget, floorZones, items, moveItemsToTarget, moveItemsToZone, movePalletToFloorZone, moveTargetObjectToTarget, releaseScanner, selectItem, setNavigationTargetFromItem, shelves],
+    [activeTarget, boxes, findScanTarget, floorZones, items, moveItemsToTarget, moveItemsToZone, movePalletToFloorZone, movePalletToShelf, moveTargetObjectToTarget, releaseScanner, selectItem, setNavigationTargetFromItem, shelves],
   );
   const applyDecodedFromImage = useCallback(
     async (file: File) => {

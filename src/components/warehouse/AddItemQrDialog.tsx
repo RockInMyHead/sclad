@@ -185,7 +185,7 @@ export const AddItemQrDialog = () => {
       return;
     }
     const itemName = trimmed;
-    const newId = addItem(palletId, itemName, '', '', undefined, targetIsBox);
+    const newId = addItem(palletId, itemName, '', '', undefined, targetIsBox, draftWeightKg);
 
     if (!newId) {
       toast.error('Места нет');
@@ -214,7 +214,7 @@ export const AddItemQrDialog = () => {
     let added = 0;
     let firstCreatedId: string | null = null;
     for (let i = 0; i < target; i += 1) {
-      const id = addItem(palletId, itemName, '', '', undefined, targetIsBox);
+      const id = addItem(palletId, itemName, '', '', undefined, targetIsBox, draftWeightKg);
       if (!id) break;
       if (!firstCreatedId) firstCreatedId = id;
       added += 1;
@@ -305,6 +305,25 @@ export const AddItemQrDialog = () => {
               placeholder={draftInputMode === 'oneC' ? 'Например: 00-00012345' : 'Например: Антикусь 209'}
               autoFocus
             />
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 min-[390px]:grid-cols-2">
+            <label className="flex flex-col gap-1 font-['Inter'] text-xs font-semibold text-slate-700">
+              Масса товара, кг
+              <Input
+                type="number"
+                min={0}
+                step={0.1}
+                value={isDraft ? draftWeightKg : savedItem?.weightKg ?? 0}
+                onChange={(e) => {
+                  const weightKg = Math.max(0, Number.parseFloat(e.target.value.replace(',', '.')) || 0);
+                  if (isDraft) setDraftWeightKg(weightKg);
+                  else if (savedItem) updateItemFields(savedItem.id, { weightKg });
+                }}
+                className="h-11 rounded-xl border-slate-200 bg-white font-mono text-sm shadow-sm"
+                placeholder="Например: 12.5"
+              />
+            </label>
           </div>
 
           <div className="space-y-3 rounded-2xl border border-white/70 bg-white/85 p-3 shadow-[0_14px_36px_rgba(15,23,42,0.06)] sm:p-4">
