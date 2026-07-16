@@ -20,6 +20,9 @@ export const MAX_PALLET_WIDTH_M = 12;
 export const MAX_PALLET_DEPTH_M = 2.4;
 export const MIN_PALLET_HEIGHT_M = 0.08;
 export const MAX_PALLET_HEIGHT_M = 0.5;
+export const DEFAULT_PALLET_DECK_COUNT = 3;
+export const MIN_PALLET_DECK_COUNT = 1;
+export const MAX_PALLET_DECK_COUNT = 8;
 
 /** Legacy EUR для подписей; в ряду визуально используем PALLET_SLOT_X × PALLET_DEPTH_M */
 export const PALLET_W = PALLET_SLOT_X;
@@ -69,6 +72,7 @@ export interface Pallet {
   sizeW?: number;
   sizeD?: number;
   sizeH?: number;
+  deckCount?: number;
   weightKg?: number;
   rotation?: number;
 }
@@ -354,7 +358,7 @@ interface WarehouseState {
   setShelfRackType: (id: string, rackType: RackType) => void;
   addPallet: (shelfId: string, level: number) => void;
   addGroundPallet: (position: [number, number]) => string | null;
-  updatePalletFields: (id: string, fields: Partial<Pick<Pallet, 'name' | 'weightKg'>>) => void;
+  updatePalletFields: (id: string, fields: Partial<Pick<Pallet, 'name' | 'weightKg' | 'deckCount'>>) => void;
   removePallet: (id: string) => void;
   setPalletSize: (id: string, dims: Partial<Pick<Pallet, 'sizeW' | 'sizeD' | 'sizeH'>>) => void;
   setPalletCondition: (id: string, condition: 'normal' | 'damaged') => void;
@@ -1397,6 +1401,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             sizeW: getShelfPalletSlotWidth(shelf),
             sizeD: Math.min(PALLET_DEPTH_M, shelf.depth * 0.94),
             sizeH: PALLET_H,
+            deckCount: DEFAULT_PALLET_DECK_COUNT,
             weightKg: 10,
             rotation: 0,
           },
@@ -1433,6 +1438,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             sizeW: PALLET_SLOT_X,
             sizeD: PALLET_DEPTH_M,
             sizeH: PALLET_H,
+            deckCount: DEFAULT_PALLET_DECK_COUNT,
             weightKg: 10,
             rotation: 0,
           },
@@ -1455,6 +1461,12 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
         if (fields.weightKg !== undefined) {
           const weightKg = Number(fields.weightKg);
           next.weightKg = Number.isFinite(weightKg) ? Math.max(0, weightKg) : 10;
+        }
+        if (fields.deckCount !== undefined) {
+          const deckCount = Math.round(Number(fields.deckCount));
+          next.deckCount = Number.isFinite(deckCount)
+            ? clamp(deckCount, MIN_PALLET_DECK_COUNT, MAX_PALLET_DECK_COUNT)
+            : DEFAULT_PALLET_DECK_COUNT;
         }
         return next;
       }),
@@ -3242,6 +3254,11 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
           sizeW: Number(p.sizeW) || PALLET_SLOT_X,
           sizeD: Number(p.sizeD) || PALLET_DEPTH_M,
           sizeH: Number(p.sizeH) || PALLET_H,
+          deckCount: clamp(
+            Math.round(Number(p.deckCount) || DEFAULT_PALLET_DECK_COUNT),
+            MIN_PALLET_DECK_COUNT,
+            MAX_PALLET_DECK_COUNT,
+          ),
           weightKg: Number.isFinite(Number(p.weightKg)) ? Math.max(0, Number(p.weightKg)) : 10,
           rotation: Number(p.rotation) || 0,
         }))
