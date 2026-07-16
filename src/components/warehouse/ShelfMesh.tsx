@@ -19,6 +19,9 @@ import {
   buildShelfItemTargetId,
   getShelfLevelY,
   getShelfTotalHeight,
+  DEFAULT_PALLET_DECK_COUNT,
+  MIN_PALLET_DECK_COUNT,
+  MAX_PALLET_DECK_COUNT,
 } from '@/store/warehouseStore';
 import { useCanEditWarehouse } from '@/store/authStore';
 import { ThreeEvent } from '@react-three/fiber';
@@ -260,6 +263,14 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
               const py = palletBottomY + palletSize.sizeH / 2;
               const palletItems = items.filter((i) => i.palletId === pallet.id);
               const palletBoxes = levelBoxes.filter(b => b.parentPalletId === pallet.id);
+              const deckCount = Math.min(
+                MAX_PALLET_DECK_COUNT,
+                Math.max(MIN_PALLET_DECK_COUNT, Math.round(pallet.deckCount ?? DEFAULT_PALLET_DECK_COUNT)),
+              );
+              const deckPositions = Array.from({ length: deckCount }, (_, deckIndex) => {
+                if (deckCount === 1) return 0;
+                return -0.39 + (deckIndex * 0.78) / (deckCount - 1);
+              });
 
               const sortedLayers = [...new Set(palletItems.map((i) => i.layer))].sort((a, b) => a - b);
               const layerBottomY = new Map<number, number>();
@@ -295,12 +306,12 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
                     <BoxMesh key={box.id} box={box} shelf={shelf} pallets={pallets} />
                   ))}
 
-                  {[-1, 0, 1].map((si) => (
+                  {deckPositions.map((zRatio, deckIndex) => (
                     <mesh
-                      key={`slat-${si}`}
-                      position={[0, palletSize.sizeH / 2 + 0.006, si * (palletSize.sizeD * 0.32)]}
+                      key={`slat-${deckIndex}`}
+                      position={[0, palletSize.sizeH / 2 + 0.006, zRatio * palletSize.sizeD]}
                     >
-                      <boxGeometry key={`slat-${palletSize.sizeW}-${palletSize.sizeD}`} args={[palletSize.sizeW - 0.015, 0.008, palletSize.sizeD * 0.22]} />
+                      <boxGeometry key={`slat-${palletSize.sizeW}-${palletSize.sizeD}-${deckCount}`} args={[palletSize.sizeW - 0.015, 0.008, Math.max(0.035, palletSize.sizeD * 0.18)]} />
                       <meshStandardMaterial color={focusMode ? '#d1d5db' : PALLET_SLAT_COLOR} roughness={0.95} metalness={0} />
                     </mesh>
                   ))}

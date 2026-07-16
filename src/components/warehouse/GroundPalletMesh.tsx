@@ -2,7 +2,17 @@ import { useRef, useState } from 'react';
 import { Html } from '@react-three/drei';
 import { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { type Pallet, useWarehouseStore, PALLET_DEPTH_M, PALLET_H, PALLET_SLOT_X, normalizePalletName } from '@/store/warehouseStore';
+import {
+  type Pallet,
+  useWarehouseStore,
+  PALLET_DEPTH_M,
+  PALLET_H,
+  PALLET_SLOT_X,
+  DEFAULT_PALLET_DECK_COUNT,
+  MIN_PALLET_DECK_COUNT,
+  MAX_PALLET_DECK_COUNT,
+  normalizePalletName,
+} from '@/store/warehouseStore';
 import { useCanEditWarehouse } from '@/store/authStore';
 
 interface GroundPalletMeshProps {
@@ -30,6 +40,14 @@ export const GroundPalletMesh = ({ pallet }: GroundPalletMeshProps) => {
   const w = pallet.sizeW ?? PALLET_SLOT_X;
   const d = pallet.sizeD ?? PALLET_DEPTH_M;
   const h = pallet.sizeH ?? PALLET_H;
+  const deckCount = Math.min(
+    MAX_PALLET_DECK_COUNT,
+    Math.max(MIN_PALLET_DECK_COUNT, Math.round(pallet.deckCount ?? DEFAULT_PALLET_DECK_COUNT)),
+  );
+  const deckPositions = Array.from({ length: deckCount }, (_, index) => {
+    if (deckCount === 1) return 0;
+    return -0.39 + (index * 0.78) / (deckCount - 1);
+  });
   const palletItems = items.filter((item) => item.palletId === pallet.id);
   const palletName = normalizePalletName(pallet.name, 0);
   const isSelected =
@@ -70,9 +88,9 @@ export const GroundPalletMesh = ({ pallet }: GroundPalletMeshProps) => {
         />
       </mesh>
 
-      {[-1, 0, 1].map((si) => (
-        <mesh key={si} position={[0, h + 0.006, si * (d * 0.32)]}>
-          <boxGeometry key={`slat-${w}-${d}`} args={[w - 0.015, 0.008, d * 0.22]} />
+      {deckPositions.map((zRatio, index) => (
+        <mesh key={index} position={[0, h + 0.006, zRatio * d]}>
+          <boxGeometry key={`slat-${w}-${d}-${deckCount}`} args={[w - 0.015, 0.008, Math.max(0.035, d * 0.18)]} />
           <meshStandardMaterial color={PALLET_SLAT_COLOR} roughness={0.95} metalness={0} />
         </mesh>
       ))}

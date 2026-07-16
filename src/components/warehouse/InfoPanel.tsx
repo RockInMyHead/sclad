@@ -16,6 +16,9 @@ import {
   PALLET_DEPTH_M,
   MIN_PALLET_HEIGHT_M,
   MAX_PALLET_HEIGHT_M,
+  DEFAULT_PALLET_DECK_COUNT,
+  MIN_PALLET_DECK_COUNT,
+  MAX_PALLET_DECK_COUNT,
   normalizePalletName,
 } from '@/store/warehouseStore';
 import { Package, RotateCw, Trash2, X, QrCode, PlusCircle, Ruler, Weight } from 'lucide-react';
@@ -160,6 +163,48 @@ function PalletWeightInput({
         type="number"
         min={0}
         step={0.1}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          commit(e.target.value);
+        }}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+        }}
+        className="h-10 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900"
+      />
+    </label>
+  );
+}
+
+function PalletDeckCountInput({
+  value,
+  onCommit,
+}: {
+  value: number;
+  onCommit: (value: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(Math.round(value)));
+
+  useEffect(() => {
+    setDraft(String(Math.round(value)));
+  }, [value]);
+
+  const commit = (raw: string) => {
+    const parsed = Number.parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) return;
+    onCommit(Math.min(MAX_PALLET_DECK_COUNT, Math.max(MIN_PALLET_DECK_COUNT, parsed)));
+  };
+
+  return (
+    <label className="flex flex-col gap-1 text-[10px] text-slate-500">
+      РџРѕР»РѕРє
+      <input
+        type="number"
+        min={MIN_PALLET_DECK_COUNT}
+        max={MAX_PALLET_DECK_COUNT}
+        step={1}
         value={draft}
         onChange={(e) => {
           setDraft(e.target.value);
@@ -420,6 +465,10 @@ export const InfoPanel = () => {
               <PalletWeightInput
                 value={selectedPallet.weightKg ?? 10}
                 onCommit={(weightKg) => updatePalletFields(selectedPallet.id, { weightKg })}
+              />
+              <PalletDeckCountInput
+                value={selectedPallet.deckCount ?? DEFAULT_PALLET_DECK_COUNT}
+                onCommit={(deckCount) => updatePalletFields(selectedPallet.id, { deckCount })}
               />
               <button onClick={() => removePallet(selectedPallet.id)} className="inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
                 <Trash2 className="h-3 w-3" /> Удалить палету
