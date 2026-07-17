@@ -12,6 +12,7 @@ export const USABLE_BEAM_M = BEAM_LENGTH_M - 2 * BEAM_SIDE_MARGIN_M; // 3.1 m
 export const MAX_PALLETS_PER_LEVEL = 4;
 /** Ширина одной ячейки под палету вдоль балки (4 × 0.775 ≈ 3.1 м под типовую укладку «800 мм вдоль балки») */
 export const PALLET_SLOT_X = USABLE_BEAM_M / MAX_PALLETS_PER_LEVEL;
+export const SHELF_SLOT_STEP_M = 1;
 /** Габарит 1200 мм перпендикулярно ряду (глубина стеллажа по проходу) */
 export const PALLET_DEPTH_M = 1.2;
 export const PALLET_H = 0.145;
@@ -571,16 +572,50 @@ function normalizeFloorPlan(raw: unknown): WarehouseFloorPlan {
 
 // --- Layout helpers (used by mesh + размеры пресета) ---
 
-export function getShelfSlotCount(shelf: Pick<Shelf, 'width'>): number {
-  const usable = Math.max(PALLET_SLOT_X, shelf.width - 2 * BEAM_SIDE_MARGIN_M);
-  return Math.max(1, Math.floor(usable / PALLET_SLOT_X));
+export function getShelfSlotColumnCount(shelf: Pick<Shelf, 'width'>): number {
+  return Math.max(1, Math.floor(Math.max(0, Number(shelf.width) || 0) / SHELF_SLOT_STEP_M));
 }
 
-export function getShelfPalletSlotX(shelf: Pick<Shelf, 'width'>, slotIndex: number): number {
-  const slotCount = getShelfSlotCount(shelf);
-  const usable = Math.max(PALLET_SLOT_X, shelf.width - 2 * BEAM_SIDE_MARGIN_M);
-  const slotW = usable / slotCount;
-  return -shelf.width / 2 + BEAM_SIDE_MARGIN_M + slotW * slotIndex + slotW / 2;
+export function getShelfSlotRowCount(shelf: Pick<Shelf, 'depth'>): number {
+  return Math.max(1, Math.floor(Math.max(0, Number(shelf.depth) || 0) / SHELF_SLOT_STEP_M));
+}
+
+export function getShelfSlotCount(shelf: Pick<Shelf, 'width'> & Partial<Pick<Shelf, 'depth'>>): number {
+  const columns = getShelfSlotColumnCount(shelf);
+  const rows = shelf.depth === undefined ? 1 : getShelfSlotRowCount(shelf as Pick<Shelf, 'depth'>);
+  return columns * rows;
+}
+
+export function getShelfSlotGridPosition(
+  shelf: Pick<Shelf, 'width'> & Pick<Shelf, 'depth'>,
+  slotIndex: number,
+): { column: number; row: number; columns: number; rows: number } {
+  const columns = getShelfSlotColumnCount(shelf);
+  const rows = getShelfSlotRowCount(shelf);
+  const normalized = Math.max(0, Math.min(columns * rows - 1, Math.floor(Number(slotIndex) || 0)));
+  return {
+    column: normalized % columns,
+    row: Math.floor(normalized / columns),
+    columns,
+    rows,
+  };
+}
+
+export function getShelfPalletSlotX(shelf: Pick<Shelf, 'width'> & Partial<Pick<Shelf, 'depth'>>, slotIndex: number): number {
+  const columns = getShelfSlotColumnCount(shelf);
+  const column = shelf.depth === undefined
+    ? Math.max(0, Math.min(columns - 1, Math.floor(Number(slotIndex) || 0)))
+    : getShelfSlotGridPosition(shelf as Pick<Shelf, 'width' | 'depth'>, slotIndex).column;
+  const usable = Math.max(SHELF_SLOT_STEP_M, Number(shelf.width) || SHELF_SLOT_STEP_M);
+  const slotW = usable / columns;
+  return -usable / 2 + slotW * column + slotW / 2;
+}
+
+export function getShelfPalletSlotZ(shelf: Pick<Shelf, 'width' | 'depth'>, slotIndex: number): number {
+  const { row, rows } = getShelfSlotGridPosition(shelf, slotIndex);
+  const usable = Math.max(SHELF_SLOT_STEP_M, Number(shelf.depth) || SHELF_SLOT_STEP_M);
+  const slotD = usable / rows;
+  return -usable / 2 + slotD * row + slotD / 2;
 }
 
 export function buildShelfItemTargetId(shelfId: string, level: number, slot: number): string {
@@ -598,8 +633,14 @@ export function parseShelfItemTargetId(targetId: string): { shelfId: string; lev
 }
 
 export function getShelfPalletSlotWidth(shelf: Pick<Shelf, 'width'>): number {
-  const slotCount = getShelfSlotCount(shelf);
-  const usable = Math.max(PALLET_SLOT_X, shelf.width - 2 * BEAM_SIDE_MARGIN_M);
+  const slotCount = getShelfSlotColumnCount(shelf);
+  const usable = Math.max(SHELF_SLOT_STEP_M, Number(shelf.width) || SHELF_SLOT_STEP_M);
+  return usable / slotCount;
+}
+
+export function getShelfPalletSlotDepth(shelf: Pick<Shelf, 'depth'>): number {
+  const slotCount = getShelfSlotRowCount(shelf);
+  const usable = Math.max(SHELF_SLOT_STEP_M, Number(shelf.depth) || SHELF_SLOT_STEP_M);
   return usable / slotCount;
 }
 
@@ -608,7 +649,7 @@ export function getPalletRenderSize(
   shelf?: Pick<Shelf, 'depth'>,
   slotWidth = PALLET_SLOT_X,
 ) {
-  const shelfDepth = shelf?.depth ?? PALLET_DEPTH_M;
+  const shelfDepth = shelf ? getShelfPalletSlotDepth(shelf) : PALLET_DEPTH_M;
   return {
     sizeW: clamp(Number(pallet?.sizeW) || slotWidth, MIN_PALLET_SIZE_M, MAX_PALLET_WIDTH_M),
     sizeD: clamp(Number(pallet?.sizeD) || PALLET_DEPTH_M, MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, shelfDepth * 0.94)),
@@ -918,7 +959,7 @@ export function getItemWorldXZ(
     const shelf = shelves.find((s) => s.id === item.shelfId);
     if (!shelf) return null;
     const localX = getShelfPalletSlotX(shelf, item.shelfSlot ?? 0);
-    const localZ = 0;
+    const localZ = getShelfPalletSlotZ(shelf, item.shelfSlot ?? 0);
     const c = Math.cos(shelf.rotation);
     const s = Math.sin(shelf.rotation);
     return [
@@ -940,7 +981,8 @@ export function getItemWorldXZ(
   const idx = levelPallets.findIndex((p) => p.id === pallet.id);
   if (idx < 0) return null;
 
-  const px = getShelfPalletSlotX(shelf, idx);
+  const px = getShelfPalletSlotX(shelf, pallet.position);
+  const pz = getShelfPalletSlotZ(shelf, pallet.position);
 
   const palletItems = items.filter((i) => i.palletId === pallet.id);
   const sortedLayers = [...new Set(palletItems.map((i) => i.layer))].sort((a, b) => a - b);
@@ -959,7 +1001,7 @@ export function getItemWorldXZ(
   const { x: lx, z: lz } = getItemGridPos(gi, layerItems.length, palletSize.sizeW, palletSize.sizeD);
 
   const localX = px + lx;
-  const localZ = lz;
+  const localZ = pz + lz;
 
   const c = Math.cos(shelf.rotation);
   const s = Math.sin(shelf.rotation);
@@ -979,7 +1021,9 @@ export function getBoxWorldXZ(box: Box, shelves: Shelf[], pallets: Pallet[]): [n
   const localX = parentPallet
     ? getShelfPalletSlotX(shelf, parentPallet.position)
     : getShelfPalletSlotX(shelf, box.position);
-  const localZ = 0;
+  const localZ = parentPallet
+    ? getShelfPalletSlotZ(shelf, parentPallet.position)
+    : getShelfPalletSlotZ(shelf, box.position);
   const c = Math.cos(shelf.rotation);
   const s = Math.sin(shelf.rotation);
   const rotX = localX * c + localZ * s;
@@ -1296,7 +1340,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
       const nextWidth = clamp(widthM, MIN_SHELF_LENGTH_M, MAX_SHELF_LENGTH_M);
       const shelf = state.shelves.find((s) => s.id === id);
       if (!shelf) return state;
-      const nextSlots = getShelfSlotCount({ width: nextWidth });
+      const nextSlots = getShelfSlotCount({ width: nextWidth, depth: shelf.depth });
       const removedPalletIds = new Set(
         state.pallets.filter((p) => p.shelfId === id && p.position >= nextSlots).map((p) => p.id),
       );
@@ -1326,11 +1370,38 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
     }),
 
   setShelfDepth: (id, depthM) =>
-    set((state) => ({
-      shelves: state.shelves.map((s) =>
-        s.id === id ? { ...s, depth: clamp(depthM, MIN_SHELF_DEPTH_M, MAX_SHELF_DEPTH_M) } : s,
-      ),
-    })),
+    set((state) => {
+      const nextDepth = clamp(depthM, MIN_SHELF_DEPTH_M, MAX_SHELF_DEPTH_M);
+      const shelf = state.shelves.find((s) => s.id === id);
+      if (!shelf) return state;
+      const nextSlots = getShelfSlotCount({ width: shelf.width, depth: nextDepth });
+      const removedPalletIds = new Set(
+        state.pallets.filter((p) => p.shelfId === id && p.position >= nextSlots).map((p) => p.id),
+      );
+      const removedBoxIds = new Set(
+        state.boxes
+          .filter((b) => b.shelfId === id && !b.parentPalletId && b.position >= nextSlots)
+          .map((b) => b.id),
+      );
+      const layerAddTargetByPallet = { ...state.layerAddTargetByPallet };
+      removedPalletIds.forEach((pid) => {
+        delete layerAddTargetByPallet[pid];
+      });
+      return {
+        shelves: state.shelves.map((s) => (s.id === id ? { ...s, depth: nextDepth } : s)),
+        pallets: state.pallets.filter((p) => !removedPalletIds.has(p.id)),
+        boxes: state.boxes.filter((b) => !removedBoxIds.has(b.id) && (!b.parentPalletId || !removedPalletIds.has(b.parentPalletId))),
+        items: state.items.filter((i) => {
+          if (i.palletId && removedPalletIds.has(i.palletId)) return false;
+          if (i.boxId && removedBoxIds.has(i.boxId)) return false;
+          if (!i.palletId && !i.boxId && i.shelfId === id && (i.shelfSlot ?? 0) >= nextSlots) return false;
+          return true;
+        }),
+        layerAddTargetByPallet,
+        selectedItemId: null,
+        selectedObjectType: null,
+      };
+    }),
 
   setShelfTotalHeight: (id, totalHeightM) =>
     set((state) => ({
@@ -1399,7 +1470,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
             position: onLevel.length,
             condition: 'normal',
             sizeW: getShelfPalletSlotWidth(shelf),
-            sizeD: Math.min(PALLET_DEPTH_M, shelf.depth * 0.94),
+            sizeD: Math.min(PALLET_DEPTH_M, getShelfPalletSlotDepth(shelf) * 0.94),
             sizeH: PALLET_H,
             deckCount: DEFAULT_PALLET_DECK_COUNT,
             weightKg: 10,
@@ -2282,7 +2353,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
                     groundPosition: null,
                     floorZoneId: null,
                     sizeW: getShelfPalletSlotWidth(shelf),
-                    sizeD: Math.min(PALLET_DEPTH_M, shelf.depth * 0.94),
+                    sizeD: Math.min(PALLET_DEPTH_M, getShelfPalletSlotDepth(shelf) * 0.94),
                   }
                 : p,
             ),
@@ -2749,7 +2820,7 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
                   groundPosition: null,
                   floorZoneId: null,
                   sizeW: getShelfPalletSlotWidth(shelf),
-                  sizeD: Math.min(PALLET_DEPTH_M, shelf.depth * 0.94),
+                  sizeD: Math.min(PALLET_DEPTH_M, getShelfPalletSlotDepth(shelf) * 0.94),
                 }
               : p,
           ),
@@ -3058,7 +3129,16 @@ export const useWarehouseStore = create<WarehouseState>((set) => ({
         }
         const shelf = pallet ? state.shelves.find((s) => s.id === pallet.shelfId) : null;
         if (!pallet || !shelf) return { navigationTargetPosition: null };
-        return { navigationTargetPosition: [shelf.position[0] + getShelfPalletSlotX(shelf, pallet.position), shelf.position[2]] as [number, number] };
+        const localX = getShelfPalletSlotX(shelf, pallet.position);
+        const localZ = getShelfPalletSlotZ(shelf, pallet.position);
+        const c = Math.cos(shelf.rotation);
+        const s = Math.sin(shelf.rotation);
+        return {
+          navigationTargetPosition: [
+            shelf.position[0] + localX * c + localZ * s,
+            shelf.position[2] - localX * s + localZ * c,
+          ] as [number, number],
+        };
       }
       if (type === 'box') {
         const box = state.boxes.find((b) => b.id === itemId);
