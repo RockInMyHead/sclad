@@ -172,6 +172,9 @@ function Home() {
           <Link className="transition hover:text-[#101828]" to="/legal/terms">
             Документы
           </Link>
+          <Link className="transition hover:text-[#101828]" to="/admin/login">
+            Админка
+          </Link>
         </nav>
 
         <Link

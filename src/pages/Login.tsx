@@ -115,6 +115,14 @@ const Login = () => {
 
   useEffect(() => {
     if (ready && user) {
+      if (from.startsWith('/admin') && user.role !== 'admin') {
+        navigate(user.role === 'director' ? '/employees' : '/app', { replace: true });
+        return;
+      }
+      if (user.role === 'admin' && (from === '/app' || from === '/')) {
+        navigate('/admin', { replace: true });
+        return;
+      }
       navigate(from, { replace: true });
     }
   }, [ready, user, navigate, from]);
@@ -130,7 +138,17 @@ const Login = () => {
     try {
       const result = await login(loginField.trim(), password);
       if (result === 'ok') {
+        const nextUser = useAuthStore.getState().user;
         toast.success('Добро пожаловать');
+        if (from.startsWith('/admin') && nextUser?.role !== 'admin') {
+          toast.error('Админка платформы только для администратора. Вы вошли в склад компании.');
+          navigate(nextUser?.role === 'director' ? '/employees' : '/app', { replace: true });
+          return;
+        }
+        if (nextUser?.role === 'admin' && (from === '/app' || from === '/')) {
+          navigate('/admin', { replace: true });
+          return;
+        }
         navigate(from, { replace: true });
       } else if (result === 'needs_verification') {
         setPendingVerificationEmail(loginField.trim());

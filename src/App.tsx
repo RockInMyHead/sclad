@@ -51,6 +51,7 @@ const Index = lazyWithRetry(() => import("./pages/Index.tsx"));
 const Account = lazyWithRetry(() => import("./pages/Account.tsx"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound.tsx"));
 const Login = lazyWithRetry(() => import("./pages/Login.tsx"));
+const AdminLogin = lazyWithRetry(() => import("./pages/AdminLogin.tsx"));
 const ResetPassword = lazyWithRetry(() => import("./pages/ResetPassword.tsx"));
 const CookiePolicy = lazyWithRetry(() => import("./pages/CookiePolicy.tsx"));
 const PersonalDataConsent = lazyWithRetry(() => import("./pages/PersonalDataConsent.tsx"));
@@ -119,6 +120,7 @@ const App = () => (
             <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/admin/login" element={<AdminLogin />} />
             <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/cookies" element={<CookiePolicy />} />
             <Route path="/legal/personal-data" element={<PersonalDataConsent />} />

@@ -230,7 +230,9 @@ export function companyHasFeature(user: AuthUser | null | undefined, feature: Co
 }
 
 export const useCan = (permission: Permission) => useAuthStore((s) => canUser(s.user, permission));
-export const useIsAdmin = () => useAuthStore((s) => s.user?.role === 'admin' || s.user?.role === 'director');
+/** Только администратор платформы (не директор склада). */
+export const useIsAdmin = () => useAuthStore((s) => s.user?.role === 'admin');
+export const useIsDirector = () => useAuthStore((s) => s.user?.role === 'director');
 export const useCanEditWarehouse = () => useCan('edit_warehouse');
 export const useCanViewWarehouse = () => useCan('view_warehouse');
 export const useCompanyFeature = (feature: CompanyFeature) => useAuthStore((s) => companyHasFeature(s.user, feature));

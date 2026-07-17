@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { canUser, useAuthStore } from '@/store/authStore';
 import { PageShell } from '@/components/editorial/PageShell';
 
-/** Только для role === director (доступ к /admin) */
+/** Только для role === director или manage_employees (не путать с /admin платформы). */
 export const DirectorRoute = ({ children }: { children: React.ReactNode }) => {
   const location = useLocation();
   const ready = useAuthStore((s) => s.ready);

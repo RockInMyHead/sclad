@@ -44,9 +44,11 @@ export function initWarehouseSchema(db) {
       name TEXT NOT NULL,
       room_id TEXT NOT NULL DEFAULT 'room_main',
       floor_index INTEGER NOT NULL DEFAULT 0,
-      shelf_id TEXT NOT NULL,
+      shelf_id TEXT,
       shelf_level INTEGER NOT NULL,
       position INTEGER NOT NULL,
+      ground_x REAL,
+      ground_z REAL,
       condition TEXT NOT NULL DEFAULT 'normal',
       size_w REAL NOT NULL DEFAULT 0.775,
       size_d REAL NOT NULL DEFAULT 1.2,
@@ -382,6 +384,110 @@ export function initWarehouseSchema(db) {
   try { db.exec('UPDATE warehouse_meta SET company_id = 1 WHERE company_id IS NULL'); } catch {}
 
   ensureCompositeWarehousePrimaryKeys(db);
+  ensurePalletsFloorSupport(db);
+}
+
+/** Floor pallets: nullable shelf_id + ground_x/ground_z (PATCH1 / ground placement). */
+function ensurePalletsFloorSupport(db) {
+  const palletCols = db.prepare("PRAGMA table_info('pallets')").all().map((r) => r.name);
+  const palletSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='pallets'").get()?.sql || '';
+  const needsRebuild =
+    /shelf_id\s+TEXT\s+NOT\s+NULL/i.test(palletSql) ||
+    !palletCols.includes('ground_x') ||
+    !palletCols.includes('ground_z');
+  if (!needsRebuild) return;
+
+  const isScoped = /PRIMARY KEY\s*\(\s*company_id\s*,\s*id\s*\)/i.test(palletSql);
+  const existing = db.prepare('SELECT * FROM pallets').all();
+  const shelfKeys = new Set(
+    db.prepare('SELECT company_id, id FROM shelves').all().map((r) => `${r.company_id}::${r.id}`)
+  );
+
+  db.pragma('foreign_keys = OFF');
+  try {
+    const tx = db.transaction(() => {
+      db.exec('ALTER TABLE pallets RENAME TO pallets__old_floor');
+      if (isScoped) {
+        db.exec(`
+          CREATE TABLE pallets (
+            id TEXT NOT NULL,
+            company_id INTEGER NOT NULL REFERENCES companies(id),
+            name TEXT NOT NULL,
+            room_id TEXT NOT NULL DEFAULT 'room_main',
+            floor_index INTEGER NOT NULL DEFAULT 0,
+            shelf_id TEXT,
+            shelf_level INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            ground_x REAL,
+            ground_z REAL,
+            condition TEXT NOT NULL DEFAULT 'normal',
+            size_w REAL NOT NULL DEFAULT 0.775,
+            size_d REAL NOT NULL DEFAULT 1.2,
+            size_h REAL NOT NULL DEFAULT 0.145,
+            PRIMARY KEY (company_id, id),
+            FOREIGN KEY (company_id, shelf_id) REFERENCES shelves(company_id, id) ON DELETE CASCADE
+          )
+        `);
+      } else {
+        db.exec(`
+          CREATE TABLE pallets (
+            id TEXT PRIMARY KEY,
+            company_id INTEGER NOT NULL REFERENCES companies(id),
+            name TEXT NOT NULL,
+            room_id TEXT NOT NULL DEFAULT 'room_main',
+            floor_index INTEGER NOT NULL DEFAULT 0,
+            shelf_id TEXT,
+            shelf_level INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            ground_x REAL,
+            ground_z REAL,
+            condition TEXT NOT NULL DEFAULT 'normal',
+            size_w REAL NOT NULL DEFAULT 0.775,
+            size_d REAL NOT NULL DEFAULT 1.2,
+            size_h REAL NOT NULL DEFAULT 0.145,
+            FOREIGN KEY (shelf_id) REFERENCES shelves(id) ON DELETE CASCADE
+          )
+        `);
+      }
+      const insertPallet = db.prepare(`
+        INSERT INTO pallets (
+          id, company_id, name, room_id, floor_index, shelf_id, shelf_level, position,
+          ground_x, ground_z, condition, size_w, size_d, size_h
+        ) VALUES (
+          @id, @company_id, @name, @room_id, @floor_index, @shelf_id, @shelf_level, @position,
+          @ground_x, @ground_z, @condition, @size_w, @size_d, @size_h
+        )
+      `);
+      for (const row of existing) {
+        const companyId = row.company_id || 1;
+        let shelfId = row.shelf_id != null && String(row.shelf_id) !== '' && String(row.shelf_id) !== 'null'
+          ? String(row.shelf_id)
+          : null;
+        if (shelfId && !shelfKeys.has(`${companyId}::${shelfId}`)) shelfId = null;
+        insertPallet.run({
+          id: row.id,
+          company_id: companyId,
+          name: row.name || '',
+          room_id: row.room_id || 'room_main',
+          floor_index: row.floor_index || 0,
+          shelf_id: shelfId,
+          shelf_level: row.shelf_level || 0,
+          position: row.position || 0,
+          ground_x: row.ground_x ?? null,
+          ground_z: row.ground_z ?? null,
+          condition: row.condition === 'damaged' ? 'damaged' : 'normal',
+          size_w: row.size_w || 0.775,
+          size_d: row.size_d || 1.2,
+          size_h: row.size_h || 0.145,
+        });
+      }
+      db.exec('DROP TABLE pallets__old_floor');
+    });
+    tx();
+  } finally {
+    db.pragma('foreign_keys = ON');
+  }
+  try { db.exec('CREATE INDEX IF NOT EXISTS idx_pallets_company ON pallets(company_id)'); } catch {}
 }
 
 function ensureCompositeWarehousePrimaryKeys(db) {
@@ -435,9 +541,11 @@ function ensureCompositeWarehousePrimaryKeys(db) {
         name TEXT NOT NULL,
         room_id TEXT NOT NULL DEFAULT 'room_main',
         floor_index INTEGER NOT NULL DEFAULT 0,
-        shelf_id TEXT NOT NULL,
+        shelf_id TEXT,
         shelf_level INTEGER NOT NULL,
         position INTEGER NOT NULL,
+        ground_x REAL,
+        ground_z REAL,
         condition TEXT NOT NULL DEFAULT 'normal',
         size_w REAL NOT NULL DEFAULT 0.775,
         size_d REAL NOT NULL DEFAULT 1.2,
@@ -505,8 +613,8 @@ function ensureCompositeWarehousePrimaryKeys(db) {
     `);
     const insertPallet = db.prepare(`
       INSERT OR IGNORE INTO pallets__scoped
-      (id, company_id, name, room_id, floor_index, shelf_id, shelf_level, position, condition, size_w, size_d, size_h)
-      VALUES (@id, @company_id, @name, @room_id, @floor_index, @shelf_id, @shelf_level, @position, @condition, @size_w, @size_d, @size_h)
+      (id, company_id, name, room_id, floor_index, shelf_id, shelf_level, position, ground_x, ground_z, condition, size_w, size_d, size_h)
+      VALUES (@id, @company_id, @name, @room_id, @floor_index, @shelf_id, @shelf_level, @position, @ground_x, @ground_z, @condition, @size_w, @size_d, @size_h)
     `);
     const insertBox = db.prepare(`
       INSERT OR IGNORE INTO boxes__scoped
@@ -540,15 +648,20 @@ function ensureCompositeWarehousePrimaryKeys(db) {
       });
     }
     for (const row of pallets) {
+      const rawShelf = row.shelf_id != null && String(row.shelf_id) !== '' && String(row.shelf_id) !== 'null'
+        ? String(row.shelf_id)
+        : null;
       insertPallet.run({
         id: row.id,
         company_id: row.company_id || 1,
         name: row.name || '',
         room_id: row.room_id || 'room_main',
         floor_index: row.floor_index || 0,
-        shelf_id: row.shelf_id,
+        shelf_id: rawShelf,
         shelf_level: row.shelf_level || 0,
         position: row.position || 0,
+        ground_x: row.ground_x ?? null,
+        ground_z: row.ground_z ?? null,
         condition: row.condition === 'damaged' ? 'damaged' : 'normal',
         size_w: row.size_w || 0.775,
         size_d: row.size_d || 1.2,
@@ -782,16 +895,9 @@ export function getWarehouseState(db, companyId) {
   if (!companyId) return null;
 
   const shelfRows = db.prepare('SELECT * FROM shelves WHERE company_id = ? ORDER BY id').all(companyId);
-  const shelfIds = shelfRows.map(r => r.id);
-
-  let palletRows = [];
+  const palletRows = db.prepare('SELECT * FROM pallets WHERE company_id = ? ORDER BY id').all(companyId);
   const boxRows = db.prepare(`SELECT * FROM boxes WHERE company_id = ? ORDER BY id`).all(companyId);
   let itemRows = [];
-
-  if (shelfIds.length > 0) {
-    const placeholders = shelfIds.map(() => '?').join(',');
-    palletRows = db.prepare(`SELECT * FROM pallets WHERE company_id = ? AND shelf_id IN (${placeholders}) ORDER BY id`).all(companyId, ...shelfIds);
-  }
 
   const palletIds = palletRows.map(r => r.id);
   const boxIds = boxRows.map(r => r.id);
@@ -902,6 +1008,16 @@ export function saveWarehouseState(db, companyId, body) {
   const boxes = uniqueById(Array.isArray(body.boxes) ? body.boxes : []);
   const items = uniqueById(Array.isArray(body.items) ? body.items : []);
 
+  const shelfIdSet = new Set(shelves.map((s) => String(s.id)));
+  const palletIdSet = new Set(pallets.map((p) => String(p.id)));
+  const boxIdSet = new Set(boxes.map((b) => String(b.id)));
+  const resolveFk = (value, allowed) => {
+    if (value == null || value === '') return null;
+    const id = String(value);
+    if (id === 'null' || id === 'undefined') return null;
+    return allowed.has(id) ? id : null;
+  };
+
   const layerAddTargetByPallet =
     body.layerAddTargetByPallet && typeof body.layerAddTargetByPallet === 'object'
       ? body.layerAddTargetByPallet
@@ -934,8 +1050,8 @@ export function saveWarehouseState(db, companyId, body) {
     VALUES (@id, @company_id, @name, @room_id, @floor_index, @pos_x, @pos_y, @pos_z, @rotation, @beam_tiers, @level_height, @level_heights, @level_load_limits, @rack_type, @width, @depth)
   `);
   const insPallet = db.prepare(`
-    INSERT INTO pallets (id, company_id, name, room_id, floor_index, shelf_id, shelf_level, position, condition, size_w, size_d, size_h)
-    VALUES (@id, @company_id, @name, @room_id, @floor_index, @shelf_id, @shelf_level, @position, @condition, @size_w, @size_d, @size_h)
+    INSERT INTO pallets (id, company_id, name, room_id, floor_index, shelf_id, shelf_level, position, ground_x, ground_z, condition, size_w, size_d, size_h)
+    VALUES (@id, @company_id, @name, @room_id, @floor_index, @shelf_id, @shelf_level, @position, @ground_x, @ground_z, @condition, @size_w, @size_d, @size_h)
   `);
   const insBox = db.prepare(`
     INSERT INTO boxes (id, company_id, name, room_id, floor_index, shelf_id, shelf_level, position, ground_x, ground_z, size_w, size_d, size_h, color, condition, parent_pallet_id)
@@ -984,15 +1100,19 @@ export function saveWarehouseState(db, companyId, body) {
     }
 
     for (const p of pallets) {
+      const shelfId = resolveFk(p.shelfId, shelfIdSet);
+      const ground = Array.isArray(p.groundPosition) ? p.groundPosition : null;
       insPallet.run({
         id: String(p.id),
         company_id: companyId,
         name: String(p.name ?? ''),
-        room_id: String(p.roomId || shelves.find((s) => s.id === p.shelfId)?.roomId || activeRoomId || 'room_main'),
-        floor_index: Math.max(0, Math.floor(Number(p.floorIndex ?? shelves.find((s) => s.id === p.shelfId)?.floorIndex) || 0)),
-        shelf_id: String(p.shelfId),
+        room_id: String(p.roomId || (shelfId ? shelves.find((s) => String(s.id) === shelfId)?.roomId : null) || activeRoomId || 'room_main'),
+        floor_index: Math.max(0, Math.floor(Number(p.floorIndex ?? (shelfId ? shelves.find((s) => String(s.id) === shelfId)?.floorIndex : activeFloorIndex)) || 0)),
+        shelf_id: shelfId,
         shelf_level: Math.floor(Number(p.shelfLevel) || 0),
         position: Math.floor(Number(p.position) || 0),
+        ground_x: ground && !shelfId ? Number(ground[0]) || 0 : null,
+        ground_z: ground && !shelfId ? Number(ground[1]) || 0 : null,
         condition: p.condition === 'damaged' ? 'damaged' : 'normal',
         size_w: Math.max(0.3, Number(p.sizeW) || 0.775),
         size_d: Math.max(0.3, Number(p.sizeD) || 1.2),
@@ -1002,13 +1122,15 @@ export function saveWarehouseState(db, companyId, body) {
 
     for (const b of boxes) {
       const ground = Array.isArray(b.groundPosition) ? b.groundPosition : null;
+      const shelfId = resolveFk(b.shelfId, shelfIdSet);
+      const parentPalletId = resolveFk(b.parentPalletId, palletIdSet);
       insBox.run({
         id: String(b.id),
         company_id: companyId,
         name: String(b.name ?? ''),
-        room_id: String(b.roomId || (b.shelfId ? shelves.find((s) => s.id === b.shelfId)?.roomId : activeRoomId) || 'room_main'),
-        floor_index: Math.max(0, Math.floor(Number(b.floorIndex ?? (b.shelfId ? shelves.find((s) => s.id === b.shelfId)?.floorIndex : activeFloorIndex)) || 0)),
-        shelf_id: b.shelfId ? String(b.shelfId) : null,
+        room_id: String(b.roomId || (shelfId ? shelves.find((s) => String(s.id) === shelfId)?.roomId : activeRoomId) || 'room_main'),
+        floor_index: Math.max(0, Math.floor(Number(b.floorIndex ?? (shelfId ? shelves.find((s) => String(s.id) === shelfId)?.floorIndex : activeFloorIndex)) || 0)),
+        shelf_id: shelfId,
         shelf_level: Math.floor(Number(b.shelfLevel) || 0),
         position: Math.floor(Number(b.position) || 0),
         ground_x: ground ? Number(ground[0]) || 0 : null,
@@ -1018,23 +1140,26 @@ export function saveWarehouseState(db, companyId, body) {
         size_h: Number(b.sizeH) || 0.4,
         color: String(b.color || '#d97706'),
         condition: b.condition === 'damaged' ? 'damaged' : 'normal',
-        parent_pallet_id: b.parentPalletId || null,
+        parent_pallet_id: parentPalletId,
       });
     }
 
     for (const it of items) {
       const ground = Array.isArray(it.groundPosition) ? it.groundPosition : null;
+      const palletId = resolveFk(it.palletId, palletIdSet);
+      const boxId = resolveFk(it.boxId, boxIdSet);
+      const shelfId = resolveFk(it.shelfId, shelfIdSet);
       insItem.run({
         id: String(it.id),
         company_id: companyId,
         name: String(it.name ?? ''),
         description: String(it.description ?? ''),
         color: String(it.color ?? '#3b82f6'),
-        room_id: String(it.roomId || (it.boxId ? boxes.find((b) => b.id === it.boxId)?.roomId : it.palletId ? pallets.find((p) => p.id === it.palletId)?.roomId : it.shelfId ? shelves.find((s) => s.id === it.shelfId)?.roomId : activeRoomId) || 'room_main'),
-        floor_index: Math.max(0, Math.floor(Number(it.floorIndex ?? (it.boxId ? boxes.find((b) => b.id === it.boxId)?.floorIndex : it.palletId ? pallets.find((p) => p.id === it.palletId)?.floorIndex : it.shelfId ? shelves.find((s) => s.id === it.shelfId)?.floorIndex : activeFloorIndex)) || 0)),
-        pallet_id: it.palletId || null,
-        box_id: it.boxId || null,
-        shelf_id: it.shelfId || null,
+        room_id: String(it.roomId || (boxId ? boxes.find((b) => String(b.id) === boxId)?.roomId : palletId ? pallets.find((p) => String(p.id) === palletId)?.roomId : shelfId ? shelves.find((s) => String(s.id) === shelfId)?.roomId : activeRoomId) || 'room_main'),
+        floor_index: Math.max(0, Math.floor(Number(it.floorIndex ?? (boxId ? boxes.find((b) => String(b.id) === boxId)?.floorIndex : palletId ? pallets.find((p) => String(p.id) === palletId)?.floorIndex : shelfId ? shelves.find((s) => String(s.id) === shelfId)?.floorIndex : activeFloorIndex)) || 0)),
+        pallet_id: palletId,
+        box_id: boxId,
+        shelf_id: shelfId,
         shelf_level: Math.floor(Number(it.shelfLevel) || 0),
         shelf_slot: Math.floor(Number(it.shelfSlot) || 0),
         ground_x: ground ? Number(ground[0]) || 0 : null,

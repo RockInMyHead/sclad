@@ -3,7 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/authStore';
 import { PageShell } from '@/components/editorial/PageShell';
 
-/** Только для role === admin (доступ к /admin — панель управления) */
+/** Только для role === admin (панель платформы /admin). Склад — /app. */
 export const AdminRoute = ({ children }: { children: React.ReactNode }) => {
   const location = useLocation();
   const ready = useAuthStore((s) => s.ready);
@@ -22,12 +22,9 @@ export const AdminRoute = ({ children }: { children: React.ReactNode }) => {
     );
   }
 
-  if (!user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
-  }
-
-  if (user.role !== 'admin') {
-    return <Navigate to="/app" replace />;
+  if (!user || user.role !== 'admin') {
+    // Не кидаем на склад молча — отдельный вход в админку платформы
+    return <Navigate to="/admin/login" state={{ from: location }} replace />;
   }
 
   return <>{children}</>;
