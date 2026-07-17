@@ -8,6 +8,7 @@ import {
   getShelfLevelY,
   getShelfPalletSlotWidth,
   getShelfPalletSlotX,
+  getShelfPalletSlotZ,
   getShelfTotalHeight,
   MIN_ITEM_DIM_M,
   PALLET_DEPTH_M,
@@ -48,7 +49,7 @@ function getPalletCenter(pallet: Pallet, shelves: Shelf[]): [number, number, num
     shelf,
     getShelfPalletSlotX(shelf, pallet.position),
     getShelfLevelY(shelf, pallet.shelfLevel) + SHELF_BEAM_H / 2 + size.sizeH / 2,
-    0,
+    getShelfPalletSlotZ(shelf, pallet.position),
   );
 }
 
@@ -68,7 +69,7 @@ function getBoxCenter(box: Box, shelves: Shelf[], pallets: Pallet[]): [number, n
     shelf,
     getShelfPalletSlotX(shelf, parentSlot),
     levelY + (parentSize?.sizeH ?? 0) + box.sizeH / 2,
-    0,
+    getShelfPalletSlotZ(shelf, parentSlot),
   );
 }
 
@@ -101,7 +102,7 @@ function getItemCenter(item: WarehouseItem, shelves: Shelf[], pallets: Pallet[],
       shelf,
       getShelfPalletSlotX(shelf, item.shelfSlot ?? 0),
       getShelfLevelY(shelf, item.shelfLevel ?? 0) + SHELF_BEAM_H / 2 + item.sizeH / 2,
-      0,
+      getShelfPalletSlotZ(shelf, item.shelfSlot ?? 0),
     );
   }
   return null;

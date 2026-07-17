@@ -9,7 +9,9 @@ import {
   type Pallet,
   getItemGridPos,
   getShelfPalletSlotWidth,
+  getShelfPalletSlotDepth,
   getShelfPalletSlotX,
+  getShelfPalletSlotZ,
   getPalletRenderSize,
   getShelfLevelY,
   PALLET_DEPTH_M,
@@ -45,7 +47,7 @@ export const BoxMesh = ({ box, shelf, pallets }: BoxMeshProps) => {
     .filter((p) => p.shelfLevel === box.shelfLevel)
     .sort((a, b) => a.position - b.position);
   const slotW = getShelfPalletSlotWidth(shelf);
-  const slotDepth = Math.min(PALLET_DEPTH_M, (shelf.depth ?? PALLET_DEPTH_M) * 0.94);
+  const slotDepth = Math.min(PALLET_DEPTH_M, getShelfPalletSlotDepth(shelf) * 0.94);
   
   // Actually, boxes might be on pallets or directly on beams.
   // For simplicity, let's assume boxes take up a 'slot' if not on a pallet.
@@ -60,13 +62,14 @@ export const BoxMesh = ({ box, shelf, pallets }: BoxMeshProps) => {
   if (parentPallet) {
     const idx = levelPallets.findIndex((p) => p.id === parentPallet.id);
     px = getShelfPalletSlotX(shelf, parentPallet.position ?? idx);
+    pz = getShelfPalletSlotZ(shelf, parentPallet.position ?? idx);
     py += getPalletRenderSize(parentPallet, shelf, slotW).sizeH; // Box is on top of pallet
     // Position within pallet? Let's just center it for now or use box.position
-    pz = 0;
   } else {
     // Treat as its own unit in a slot?
     // Let's just place it at its index
     px = getShelfPalletSlotX(shelf, box.position);
+    pz = getShelfPalletSlotZ(shelf, box.position);
   }
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {

@@ -11,7 +11,9 @@ import {
   PALLET_H,
   getItemGridPos,
   getShelfPalletSlotWidth,
+  getShelfPalletSlotDepth,
   getShelfPalletSlotX,
+  getShelfPalletSlotZ,
   getShelfSlotCount,
   getPalletRenderSize,
   RACK_SPECS,
@@ -72,6 +74,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
   const shelfDepth = shelf.depth ?? PALLET_DEPTH_M;
   const slotCount = getShelfSlotCount(shelf);
   const slotW = getShelfPalletSlotWidth(shelf);
+  const slotD = getShelfPalletSlotDepth(shelf);
 
   const confirmRemoveShelf = () => {
     const shelfPalletIds = new Set(pallets.map((pallet) => pallet.id));
@@ -244,10 +247,10 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
               return (
                 <mesh
                   key={`slot-${level}-${slotIdx}`}
-                  position={[getShelfPalletSlotX(shelf, slotIdx), palletBottomY + 0.012, 0]}
+                  position={[getShelfPalletSlotX(shelf, slotIdx), palletBottomY + 0.012, getShelfPalletSlotZ(shelf, slotIdx)]}
                   onClick={handleShelfClick(level, slotIdx)}
                 >
-                  <boxGeometry args={[slotW * 0.92, 0.012, shelfDepth * 0.84]} />
+                  <boxGeometry args={[slotW * 0.92, 0.012, slotD * 0.84]} />
                   <meshBasicMaterial
                     color={focusMode ? '#cbd5e1' : '#38bdf8'}
                     transparent
@@ -259,6 +262,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
 
             {levelPallets && levelPallets.map((pallet, idx) => {
               const px = getShelfPalletSlotX(shelf, pallet.position ?? idx);
+              const pz = getShelfPalletSlotZ(shelf, pallet.position ?? idx);
               const palletSize = getPalletRenderSize(pallet, shelf, slotW);
               const py = palletBottomY + palletSize.sizeH / 2;
               const palletItems = items.filter((i) => i.palletId === pallet.id);
@@ -283,7 +287,7 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
               }
 
               return (
-                <group key={pallet.id} position={[px, py, 0]} rotation={[0, pallet.rotation ?? 0, 0]}>
+                <group key={pallet.id} position={[px, py, pz]} rotation={[0, pallet.rotation ?? 0, 0]}>
                   <mesh castShadow receiveShadow onClick={handlePalletClick(pallet.id)}>
                     <boxGeometry
                       key={`pallet-${palletSize.sizeW}-${palletSize.sizeH}-${palletSize.sizeD}`}
@@ -377,14 +381,14 @@ export const ShelfMesh = ({ shelf, pallets, boxes, items }: ShelfMeshProps) => {
                 stackTop += maxH + 0.005;
               }
               return (
-                <group key={`direct-items-${level}-${slotIdx}`} position={[getShelfPalletSlotX(shelf, slotIdx), palletBottomY, 0]}>
+                <group key={`direct-items-${level}-${slotIdx}`} position={[getShelfPalletSlotX(shelf, slotIdx), palletBottomY, getShelfPalletSlotZ(shelf, slotIdx)]}>
                   {sortedLayers.flatMap((layerIdx) => {
                     const layerItems = slotItems
                       .filter((item) => item.layer === layerIdx)
                       .sort((a, b) => a.position - b.position);
                     const baseY = layerBottomY.get(layerIdx) ?? 0;
                     return layerItems.map((item, itemIdx) => {
-                      const { x, z } = getItemGridPos(itemIdx, layerItems.length, slotW * 0.92, shelfDepth * 0.84);
+                      const { x, z } = getItemGridPos(itemIdx, layerItems.length, slotW * 0.92, slotD * 0.84);
                       const isItemSelected = focusedItemId === item.id;
                       const renderW = Math.max(MIN_ITEM_DIM_M, item.sizeW - ITEM_RENDER_GAP);
                       const renderH = Math.max(MIN_ITEM_DIM_M, item.sizeH - ITEM_RENDER_GAP);

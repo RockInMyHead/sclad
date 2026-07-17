@@ -6,6 +6,7 @@ import {
   RACK_SPECS,
   getShelfSlotCount,
   getShelfPalletSlotWidth,
+  getShelfPalletSlotDepth,
   getPalletRenderSize,
   getShelfLevelHeight,
   getShelfLevelLoadLimitKg,
@@ -443,7 +444,7 @@ export const InfoPanel = () => {
               <div className="grid grid-cols-3 gap-2">
                 {[
                   ['Ширина, мм', 'sizeW', MIN_PALLET_SIZE_M, MAX_PALLET_WIDTH_M, 10],
-                  ['Глубина, мм', 'sizeD', MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, (selectedPalletShelf?.depth ?? PALLET_DEPTH_M) * 0.94), 10],
+                  ['Глубина, мм', 'sizeD', MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, (selectedPalletShelf ? getShelfPalletSlotDepth(selectedPalletShelf) : PALLET_DEPTH_M) * 0.94), 10],
                   ['Высота, мм', 'sizeH', MIN_PALLET_HEIGHT_M, MAX_PALLET_HEIGHT_M, 5],
                 ].map(([label, key, min, max, step]) => {
                   const dimKey = key as 'sizeW' | 'sizeD' | 'sizeH';
@@ -826,7 +827,7 @@ export const InfoPanel = () => {
                               <div className="mb-2 grid grid-cols-3 gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-2">
                                 {[
                                   ['Ш', 'sizeW', MIN_PALLET_SIZE_M, MAX_PALLET_WIDTH_M, 10],
-                                  ['Г', 'sizeD', MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, selectedShelf.depth * 0.94), 10],
+                                  ['Г', 'sizeD', MIN_PALLET_SIZE_M, Math.min(MAX_PALLET_DEPTH_M, getShelfPalletSlotDepth(selectedShelf) * 0.94), 10],
                                   ['В', 'sizeH', MIN_PALLET_HEIGHT_M, MAX_PALLET_HEIGHT_M, 5],
                                 ].map(([label, key, min, max, step]) => {
                                   const dimKey = key as 'sizeW' | 'sizeD' | 'sizeH';
